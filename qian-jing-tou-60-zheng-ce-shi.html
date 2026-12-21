@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>前鏡頭 60 幀測試</title>
+<style>
+  :root{
+    --bg:#e9edf1; --panel:#ffffff; --panel2:#f3f6f8; --ink:#151a20; --sub:#5b6672;
+    --line:#d5dce3; --accent:#d92d20; --accent-ink:#ffffff;
+    --ok:#067647; --ok-bg:#e6f4ec; --warn:#b54708; --warn-bg:#fdf0e2;
+    --bad:#b42318; --bad-bg:#fdecea; --stage:#0b0e12; --chip:rgba(10,14,18,.72);
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#0d1117; --panel:#161c24; --panel2:#1b232e; --ink:#eef2f6; --sub:#9aa7b4;
+      --line:#2a3441; --accent:#f04438;
+      --ok:#4cc38a; --ok-bg:#12291e; --warn:#f5a524; --warn-bg:#2e2110;
+      --bad:#ff8a80; --bad-bg:#331714; --stage:#05070a;
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:"PingFang TC","PingFang SC","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  main{max-width:560px;margin:0 auto;padding:18px 16px 32px}
+  header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:6px}
+  h1{font-size:24px;line-height:1.25;margin:0;font-weight:800;letter-spacing:.01em}
+  .ver{font-family:var(--mono);font-size:13px;color:var(--sub);border:1px solid var(--line);
+       border-radius:999px;padding:3px 10px;background:var(--panel);white-space:nowrap}
+  .lede{color:var(--sub);font-size:15px;line-height:1.65;margin:0 0 16px}
+  .lede strong{color:var(--ink)}
+
+  /* ---- preview stage ---- */
+  .stage{position:relative;background:var(--stage);border-radius:18px;overflow:hidden;
+         aspect-ratio:3/4;max-height:62vh;width:100%}
+  .stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+               transform:scaleX(-1);display:block}
+  .stage-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+               justify-content:center;gap:10px;color:#8b98a5;text-align:center;padding:24px}
+  .stage-empty svg{opacity:.55}
+  .stage-empty p{margin:0;font-size:14px;line-height:1.6}
+  .badge{position:absolute;background:var(--chip);color:#fff;border-radius:999px;
+         font-family:var(--mono);font-size:13px;padding:5px 12px;backdrop-filter:blur(4px);
+         display:none;white-space:nowrap}
+  .badge.show{display:block}
+  #badgeRes{top:12px;left:12px}
+  #badgeFps{top:12px;right:12px;font-size:15px;font-weight:700}
+  #badgeFps small{font-weight:400;opacity:.75;font-size:11px}
+  .progress{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(255,255,255,.14);display:none}
+  .progress.show{display:block}
+  .progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s linear}
+  .stage-note{position:absolute;left:12px;bottom:14px;display:none}
+  .stage-note.show{display:block}
+
+  /* ---- permission help (shown when camera is blocked) ---- */
+  .perm{display:none;background:var(--warn-bg);border:1.5px solid var(--warn);
+        border-radius:18px;padding:18px;margin:0 0 16px}
+  .perm.show{display:block}
+  .perm h2{font-size:18px;margin:0 0 6px;line-height:1.4}
+  .perm .why{margin:0 0 14px;font-size:14px;line-height:1.65;color:var(--ink)}
+  .addrbar{display:flex;align-items:center;gap:10px;background:var(--panel);
+           border:1px solid var(--line);border-radius:999px;padding:8px 14px 8px 8px;margin-bottom:16px}
+  .addrbar .lock{flex:none;width:38px;height:38px;border-radius:50%;background:var(--accent);
+                 color:#fff;display:flex;align-items:center;justify-content:center;
+                 box-shadow:0 0 0 0 rgba(217,45,32,.45);animation:lockPulse 1.6s ease-out infinite}
+  @keyframes lockPulse{70%{box-shadow:0 0 0 10px rgba(217,45,32,0)}100%{box-shadow:0 0 0 0 rgba(217,45,32,0)}}
+  @media (prefers-reduced-motion:reduce){.addrbar .lock{animation:none}}
+  .addrbar .addr{color:var(--sub);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .addrbar .tap{margin-left:auto;flex:none;font-size:13px;font-weight:800;color:var(--accent)}
+  .perm ol{list-style:none;counter-reset:step;margin:0;padding:0}
+  .perm ol li{counter-increment:step;position:relative;padding:0 0 12px 44px;
+              font-size:16px;line-height:1.55}
+  .perm ol li:last-child{padding-bottom:4px}
+  .perm ol li::before{content:counter(step);position:absolute;left:0;top:0;
+              width:30px;height:30px;border-radius:50%;background:var(--ink);color:var(--panel);
+              font-family:var(--mono);font-size:15px;font-weight:700;
+              display:flex;align-items:center;justify-content:center}
+  .perm ol b{font-weight:800}
+  .perm .fallback{margin:12px 0 0;font-size:13px;line-height:1.7;color:var(--sub)}
+  .perm .fallback b{color:var(--ink)}
+  #permRetryBtn{width:100%;margin-top:14px;background:var(--accent);color:var(--accent-ink);
+                font-size:17px;font-weight:800;letter-spacing:.04em;padding:14px}
+  #permRetryBtn:active{transform:scale(.99)}
+  #permNote{display:none;margin:10px 2px 0;font-size:14px;line-height:1.6;font-weight:700;color:var(--bad)}
+  #permNote.show{display:block}
+
+  /* ---- controls ---- */
+  .controls{margin:16px 0 4px}
+  button{font:inherit;cursor:pointer;border:0;border-radius:14px;min-height:52px}
+  #startBtn{width:100%;background:var(--accent);color:var(--accent-ink);
+            font-size:18px;font-weight:800;letter-spacing:.06em;padding:14px}
+  #startBtn:disabled{opacity:.45;cursor:default}
+  #startBtn:not(:disabled):active{transform:scale(.99)}
+  .hint{color:var(--sub);font-size:13px;line-height:1.6;text-align:center;margin:10px 4px 0}
+  #status{font-size:15px;line-height:1.6;text-align:center;margin:12px 4px 0;min-height:24px;font-weight:600}
+
+  /* ---- result cards ---- */
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}
+  @media (max-width:380px){.cards{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+  .card h2{font-size:14px;margin:0 0 2px;color:var(--sub);font-weight:700;letter-spacing:.04em}
+  .card .req{font-family:var(--mono);font-size:12px;color:var(--sub);margin:0 0 10px}
+  .fps-num{font-family:var(--mono);font-size:44px;font-weight:700;line-height:1.05}
+  .fps-num small{font-size:15px;color:var(--sub);font-weight:400}
+  .fps-num.dim{color:var(--sub)}
+  .rows{margin-top:10px;border-top:1px solid var(--line);padding-top:8px;
+        font-size:13px;line-height:1.9;color:var(--sub)}
+  .rows b{color:var(--ink);font-family:var(--mono);font-weight:600}
+  .tag{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 10px;margin-top:8px}
+  .tag.ok{background:var(--ok-bg);color:var(--ok)}
+  .tag.no{background:var(--warn-bg);color:var(--warn)}
+  .tag.idle{background:var(--panel2);color:var(--sub)}
+
+  /* ---- verdict / error ---- */
+  .verdict{margin-top:14px;border-radius:16px;padding:16px 18px;display:none;
+           background:var(--panel);border:1px solid var(--line)}
+  .verdict.show{display:block}
+  .verdict h2{font-size:16px;margin:0 0 8px}
+  .verdict ul{margin:0;padding-left:20px;line-height:1.85;font-size:15px}
+  .verdict .big{font-size:19px;font-weight:800;line-height:1.5;margin:0 0 8px}
+  .verdict.good{border-color:var(--ok);background:var(--ok-bg)}
+  .verdict.meh{border-color:var(--warn);background:var(--warn-bg)}
+  .verdict.error{border-color:var(--bad);background:var(--bad-bg)}
+  #copyBtn{width:100%;margin-top:14px;background:var(--panel);color:var(--ink);
+           border:1px solid var(--line);font-size:15px;font-weight:700;padding:12px;display:none}
+  #copyBtn.show{display:block}
+
+  footer{margin-top:22px;color:var(--sub);font-size:12px;line-height:1.7}
+  footer .ua{font-family:var(--mono);word-break:break-all;background:var(--panel2);
+             border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:6px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>前鏡頭 60 幀測試</h1>
+    <span class="ver">v3</span>
+  </header>
+  <p class="lede">測這支手機的瀏覽器，能不能開啟<strong>前鏡頭</strong>、實際拿到
+    <strong>60fps</strong>。會依序試 1080p 和 720p，各實測 3 秒。
+    不錄影、不上傳，全部在這支手機上跑。</p>
+
+  <section class="perm" id="permPanel" aria-live="polite">
+    <h2 id="permTitle">相機權限被關住了，先打開它</h2>
+    <p class="why" id="permWhy">這個網站之前被設成「不允許」用相機，所以瀏覽器不會再跳出來問。
+      不用去翻手機設定，照下面四步做，半分鐘就好：</p>
+    <div class="addrbar" aria-hidden="true">
+      <span class="lock">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+        </svg>
+      </span>
+      <span class="addr">網址列在這裡</span>
+      <span class="tap">← 點這個鎖頭</span>
+    </div>
+    <ol id="permSteps">
+      <li>點瀏覽器<b>網址列左邊的鎖頭圖示</b>（就是上面紅圈那個）</li>
+      <li>點「<b>權限</b>」</li>
+      <li>找到「<b>相機</b>」，把它改成「<b>允許</b>」</li>
+      <li>回到這一頁，按下面紅色按鈕</li>
+    </ol>
+    <button id="permRetryBtn" type="button">我開好了，重新測試</button>
+    <p id="permNote">看起來還沒開好。請照上面步驟再確認一次，改好再按上面的按鈕；還是不行就往下看「診斷資訊」，或複製結果給開發者。</p>
+    <p class="fallback" id="permFallback">如果點鎖頭後<b>找不到「相機」</b>：點 Chrome 右上角的
+      <b>⋮</b> → <b>設定</b> → <b>網站設定</b> → <b>相機</b>，
+      確認最上面不是「不允許」，並把「已封鎖」清單裡的這個網站改成允許，再回來按上面的按鈕。</p>
+  </section>
+
+  <div class="stage" id="stage">
+    <video id="preview" playsinline muted autoplay></video>
+    <div class="stage-empty" id="stageEmpty">
+      <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+        <circle cx="12" cy="13" r="4"/>
+      </svg>
+      <p>按下面「開始測試」，<br>瀏覽器會問要不要開啟前鏡頭</p>
+    </div>
+    <span class="badge" id="badgeRes"></span>
+    <span class="badge" id="badgeFps"></span>
+    <span class="badge stage-note" id="badgeNote"></span>
+    <div class="progress" id="progress"><i id="progressBar"></i></div>
+  </div>
+
+  <div class="controls">
+    <button id="startBtn" type="button">開始測試</button>
+    <p id="status" role="status" aria-live="polite"></p>
+    <p class="hint">測試時請把手機拿穩、對著亮一點的地方，畫面太暗時有些手機會自動降幀率。</p>
+  </div>
+
+  <section class="cards" aria-label="測試結果">
+    <article class="card" id="card1080">
+      <h2>第一輪 · 1080p</h2>
+      <p class="req">要求 1920×1080 · 60fps</p>
+      <div class="fps-num dim" data-fps>—<small> fps</small></div>
+      <span class="tag idle" data-tag>還沒測</span>
+      <div class="rows">
+        實際解析度 <b data-res>—</b><br>
+        系統回報幀率 <b data-setfps>—</b><br>
+        實測方式 <b data-method>—</b>
+      </div>
+    </article>
+    <article class="card" id="card720">
+      <h2>第二輪 · 720p</h2>
+      <p class="req">要求 1280×720 · 60fps</p>
+      <div class="fps-num dim" data-fps>—<small> fps</small></div>
+      <span class="tag idle" data-tag>還沒測</span>
+      <div class="rows">
+        實際解析度 <b data-res>—</b><br>
+        系統回報幀率 <b data-setfps>—</b><br>
+        實測方式 <b data-method>—</b>
+      </div>
+    </article>
+  </section>
+
+  <section class="verdict" id="verdict" aria-live="polite"></section>
+  <button id="copyBtn" type="button">複製結果（貼給開發者看）</button>
+
+  <footer>
+    診斷資訊（開不了相機時看這裡，或複製結果給開發者）：
+    <div class="ua" id="diagBox">讀取中…</div>
+    瀏覽器資訊（回報問題時附上這段）：
+    <div class="ua" id="ua"></div>
+  </footer>
+</main>
+
+<script>
+(function(){
+  "use strict";
+  var VERSION = "v3";
+  var MEASURE_MS = 3000;      // 實測 3 秒
+  var WARMUP_MS  = 700;       // 開鏡頭後先暖機，不計入
+  var PASS_FPS   = 55;        // 實測 ≥55 算達到 60 幀等級（實際常顯示 59.x）
+
+  var video = document.getElementById("preview");
+  var stageEmpty = document.getElementById("stageEmpty");
+  var badgeRes = document.getElementById("badgeRes");
+  var badgeFps = document.getElementById("badgeFps");
+  var badgeNote = document.getElementById("badgeNote");
+  var progress = document.getElementById("progress");
+  var progressBar = document.getElementById("progressBar");
+  var startBtn = document.getElementById("startBtn");
+  var statusEl = document.getElementById("status");
+  var verdictEl = document.getElementById("verdict");
+  var copyBtn = document.getElementById("copyBtn");
+  var permPanel = document.getElementById("permPanel");
+  var permRetryBtn = document.getElementById("permRetryBtn");
+  var permNote = document.getElementById("permNote");
+  document.getElementById("ua").textContent = navigator.userAgent;
+
+  var isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+              (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var currentStream = null;
+  var lastReport = "";
+  var permState = null;   // granted / prompt / denied / null（查不到）
+  var testing = false;
+  var testedOnce = false;
+
+  function setStatus(t){ statusEl.textContent = t || ""; }
+  function fmt(n, d){ return (n == null || isNaN(n)) ? "—" : Number(n).toFixed(d == null ? 1 : d); }
+
+  /* ---- 自我診斷 ----
+     「網站設定顯示可以要求相機、按開始還是不行」有三種不同原因，開法完全不同：
+     A. 頁面被包在外框（iframe）裡、外框沒放行相機 → 改任何設定都沒用，不跳詢問直接拒絕
+     B. 這個網站被單獨封鎖（全域開關開著也一樣）→ 要去已封鎖清單找本站網域改允許
+     C. Chrome App 本身的相機權限被手機系統關掉 → 網站設定看起來正常，但永遠問不出口
+     所以頁面先把這幾項查清楚，再依原因給步驟，不讓使用者瞎找。 */
+  var diag = {
+    host: location.hostname || "（無網域）",
+    iframe: window.self !== window.top,
+    policyCamera: null,           // 外框有沒有放行相機：true/false/null=查不到
+    secure: !!window.isSecureContext,
+    lastError: "",
+    videoInputs: null
+  };
+  try{
+    var pp = document.permissionsPolicy || document.featurePolicy;
+    if (pp && pp.allowsFeature) diag.policyCamera = pp.allowsFeature("camera");
+  }catch(e){}
+  function diagLines(){
+    function yn(v){ return v === null ? "查不到" : (v ? "是" : "否"); }
+    var lines = [
+      "本站網域：" + diag.host,
+      "相機權限狀態：" + (permState || "查不到") +
+        (permState === "prompt" ? "（應該會跳詢問）" :
+         permState === "granted" ? "（已允許）" :
+         permState === "denied" ? "（已被封鎖，不會再問）" : ""),
+      "被包在外框裡：" + yn(diag.iframe),
+      "外框放行相機：" + yn(diag.policyCamera),
+      "安全連線：" + yn(diag.secure)
+    ];
+    if (diag.videoInputs !== null) lines.push("看得到的鏡頭數：" + diag.videoInputs);
+    if (diag.lastError) lines.push("上次錯誤：" + diag.lastError);
+    return lines;
+  }
+  function renderDiag(){
+    document.getElementById("diagBox").textContent = diagLines().join("\n");
+    document.getElementById("diagBox").style.whiteSpace = "pre-wrap";
+  }
+
+  /* 依原因換上方說明面板的內容（A 外框擋 / B 本站被封鎖 / C Chrome App 權限被系統關） */
+  function setPermContent(cause){
+    if (isIOS) return;   // iOS 用頁面原本的 Safari 步驟
+    var title = document.getElementById("permTitle");
+    var why = document.getElementById("permWhy");
+    var steps = document.getElementById("permSteps");
+    var fb = document.getElementById("permFallback");
+    if (cause === "frame-blocked"){
+      title.textContent = "相機被外框擋住了，改設定沒用";
+      why.innerHTML = "這一頁現在被包在另一個頁面（外框）裡面，外框沒有放行相機，" +
+        "所以瀏覽器連問都不問就直接拒絕——你去網站設定看到「可以要求使用相機」是真的，" +
+        "但那一層管不到外框。請照下面換個開法：";
+      steps.innerHTML =
+        "<li>把這個頁面的<b>連結複製起來</b></li>" +
+        "<li>自己打開 <b>Chrome</b>，把連結<b>貼到網址列</b>開啟（不要從其他 App 裡點開）</li>" +
+        "<li>按「開始測試」，跳出詢問選「<b>允許</b>」</li>" +
+        "<li>如果直接貼網址還是這樣，按下面「複製結果」把診斷貼給開發者，是外框那邊要放行</li>";
+      fb.innerHTML = "在 Muse App 裡面開這一頁，相機開得起來，但幀率會被鎖在 30，" +
+        "只能確認鏡頭能開、測不出 60 幀。";
+    } else if (cause === "app-permission"){
+      title.textContent = "網站設定沒問題，卡在 Chrome 本身";
+      why.innerHTML = "你查到的「網站可以要求使用相機」是開的，沒錯；但瀏覽器回報這個網站" +
+        "並沒有被封鎖，卻還是直接拒絕、不跳詢問。這通常是 <b>Chrome App 本身的相機權限</b>" +
+        "被手機系統關掉了，網站再怎麼要求都問不出口。照下面開：";
+      steps.innerHTML =
+        "<li>打開手機「<b>設定</b>」→「<b>應用管理</b>」（小米叫「應用程式」）→ 找到 <b>Chrome</b></li>" +
+        "<li>點「<b>權限管理</b>」→「<b>相機</b>」→ 改成「<b>允許</b>」</li>" +
+        "<li>順便確認 Chrome 的「<b>網站設定 → 相機 → 已封鎖</b>」清單裡沒有 <b>" + diag.host + "</b>，有就點進去改允許</li>" +
+        "<li>回到這一頁，按下面紅色按鈕</li>";
+      fb.innerHTML = "如果 Chrome 的相機權限本來就是允許的：把相機、視訊通話等 App 全關掉再試；" +
+        "還是不行就按下面「複製結果」把診斷貼給開發者。";
+    } else {   /* site-blocked */
+      title.textContent = "這個網站被單獨封鎖了";
+      why.innerHTML = "網站設定裡的「可以要求使用相機」是全域開關，開著沒錯；" +
+        "但<b>這個網站（" + diag.host + "）被單獨設成了不允許</b>，所以瀏覽器不再跳詢問。" +
+        "照下面四步把本站改成允許，半分鐘就好：";
+      steps.innerHTML =
+        "<li>點瀏覽器<b>網址列左邊的鎖頭圖示</b>（就是上面紅圈那個）</li>" +
+        "<li>點「<b>權限</b>」</li>" +
+        "<li>找到「<b>相機</b>」，把它改成「<b>允許</b>」</li>" +
+        "<li>回到這一頁，按下面紅色按鈕</li>";
+      fb.innerHTML = "如果點鎖頭後<b>找不到「相機」</b>：點 Chrome 右上角的 <b>⋮</b> → <b>設定</b> → " +
+        "<b>網站設定</b> → <b>相機</b>，在「已封鎖」清單裡找 <b>" + diag.host + "</b>，" +
+        "點進去改成允許，再回來按上面的按鈕。";
+    }
+  }
+
+  /* ---- 相機權限狀態 ----
+     網頁沒辦法強迫瀏覽器跳詢問：被封鎖過的網站，Chrome 就不再問。
+     所以進頁先查狀態，被封鎖就直接把開法步驟秀在頁面上。 */
+  function applyPermState(state){
+    permState = state;
+    renderDiag();
+    if (state === "denied"){
+      setPermContent("site-blocked");
+      permPanel.classList.add("show");
+      if (!testing){
+        startBtn.textContent = "開始測試";
+        setStatus("相機權限被關住了，照上面步驟打開就可以測。");
+      }
+    } else {
+      permPanel.classList.remove("show");
+      permNote.classList.remove("show");
+      if (!testing){
+        startBtn.textContent = testedOnce ? "再測一次" : "開始測試";
+        if (!testedOnce && state === "prompt"){
+          setStatus("按「開始測試」後會跳出詢問，請選「允許」。");
+        } else if (!testedOnce && state === "granted"){
+          setStatus("相機權限已開啟，按「開始測試」就可以。");
+        }
+      }
+    }
+  }
+  function queryPermState(){
+    if (!navigator.permissions || !navigator.permissions.query){
+      return Promise.resolve(null);
+    }
+    return navigator.permissions.query({ name:"camera" }).then(function(st){
+      st.onchange = function(){ applyPermState(st.state); };
+      return st.state;
+    }).catch(function(){ return null; });
+  }
+  function showPermPanel(){
+    permPanel.classList.add("show");
+    permPanel.scrollIntoView({ behavior:"smooth", block:"start" });
+  }
+  if (isIOS){
+    document.getElementById("permSteps").innerHTML =
+      "<li>打開 iPhone 的「<b>設定</b>」App</li>" +
+      "<li>往下找到「<b>Safari</b>」，點進去</li>" +
+      "<li>找到「<b>相機</b>」，改成「<b>允許</b>」</li>" +
+      "<li>回到這一頁，按下面紅色按鈕</li>";
+    document.getElementById("permFallback").innerHTML =
+      "提醒：iPhone 的 Safari／Chrome 網頁相機基本鎖 30 幀，就算開得起來也拿不到 60。";
+  }
+  renderDiag();
+  queryPermState().then(function(state){ if (state) applyPermState(state); else renderDiag(); });
+
+  function stopStream(){
+    if (currentStream){
+      currentStream.getTracks().forEach(function(t){ try{ t.stop(); }catch(e){} });
+      currentStream = null;
+    }
+    video.srcObject = null;
+  }
+  function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+  function cardEls(id){
+    var c = document.getElementById(id);
+    return {
+      fps: c.querySelector("[data-fps]"), tag: c.querySelector("[data-tag]"),
+      res: c.querySelector("[data-res]"), setfps: c.querySelector("[data-setfps]"),
+      method: c.querySelector("[data-method]")
+    };
+  }
+  function resetCard(id){
+    var e = cardEls(id);
+    e.fps.innerHTML = "—<small> fps</small>"; e.fps.classList.add("dim");
+    e.tag.textContent = "還沒測"; e.tag.className = "tag idle";
+    e.res.textContent = "—"; e.setfps.textContent = "—"; e.method.textContent = "—";
+  }
+
+  /* 開前鏡頭：條件由嚴到寬逐級放寬重試，最後一級是最簡的 {video:true}。
+     有些手機對解析度/幀率條件會直接拒絕，放寬才問得到權限、開得起來。
+     若開到的是後鏡頭（facingMode=environment）就關掉當失敗，免得測錯鏡頭。 */
+  function openFrontCamera(w, h){
+    var attempts = [
+      { audio:false, video:{ facingMode:{ ideal:"user" },
+          width:{ ideal:w }, height:{ ideal:h }, frameRate:{ ideal:60 } } },
+      { audio:false, video:{ facingMode:{ ideal:"user" }, frameRate:{ ideal:60 } } },
+      { audio:false, video:{ facingMode:"user" } },
+      { audio:false, video:true }
+    ];
+    var firstErr = null;
+    function tryNext(i){
+      if (i >= attempts.length) throw firstErr;
+      return navigator.mediaDevices.getUserMedia(attempts[i]).then(function(stream){
+        var t = stream.getVideoTracks()[0];
+        var s = t && t.getSettings ? t.getSettings() : {};
+        if (s.facingMode === "environment"){
+          stream.getTracks().forEach(function(x){ try{ x.stop(); }catch(e){} });
+          if (!firstErr) firstErr = { name:"NotFoundError",
+            message:"只開得到後鏡頭，前鏡頭不可用" };
+          return tryNext(i + 1);
+        }
+        return stream;
+      }, function(err){
+        if (!firstErr) firstErr = err;
+        /* 權限被拒時放寬條件也沒用，但多試一級最簡條件成本很低，
+           可以排除「條件太嚴被當成拒絕」的機型；其餘錯誤直接往下放寬 */
+        return tryNext(i + 1);
+      });
+    }
+    return tryNext(0);
+  }
+
+  /* 實測幀率：優先 requestVideoFrameCallback（數相機真正送出的畫面），
+     不支援時退回 rAF（數螢幕刷新，可能高估，會在結果標明） */
+  function measureFps(onTick){
+    return new Promise(function(resolve){
+      var useRVFC = typeof video.requestVideoFrameCallback === "function";
+      var frames = 0, startT = null, lastTick = 0, done = false;
+      function finish(now){
+        if (done) return; done = true;
+        var secs = (now - startT) / 1000;
+        resolve({ fps: secs > 0 ? frames / secs : 0, frames: frames,
+                  method: useRVFC ? "逐幀實測" : "rAF（螢幕刷新）" });
+      }
+      function step(now){
+        if (done) return;
+        if (startT === null){ startT = now; }
+        frames++;
+        var elapsed = now - startT;
+        if (now - lastTick > 200){
+          lastTick = now;
+          onTick(elapsed > 300 ? frames / (elapsed / 1000) : null,
+                 Math.min(1, elapsed / MEASURE_MS));
+        }
+        if (elapsed >= MEASURE_MS){ finish(now); return; }
+        schedule();
+      }
+      function schedule(){
+        if (useRVFC) video.requestVideoFrameCallback(function(now){ step(now); });
+        else requestAnimationFrame(step);
+      }
+      schedule();
+      /* 保險：畫面卡住不送幀時，4.5 秒後強制結算，避免永遠等下去 */
+      setTimeout(function(){ if (!done){ if (startT === null) startT = performance.now() - MEASURE_MS; finish(performance.now()); } }, MEASURE_MS + 1500);
+    });
+  }
+
+  function runRound(label, cardId, w, h){
+    var e = cardEls(cardId);
+    e.tag.textContent = "測試中…"; e.tag.className = "tag idle";
+    setStatus(label + "：開啟前鏡頭中…" +
+      (permState === "prompt" ? "跳出詢問請選「允許」" : ""));
+    return openFrontCamera(w, h).then(function(stream){
+      permState = "granted";
+      diag.lastError = "";
+      renderDiag();
+      permPanel.classList.remove("show");
+      currentStream = stream;
+      var track = stream.getVideoTracks()[0];
+      var s = track && track.getSettings ? track.getSettings() : {};
+      video.srcObject = stream;
+      stageEmpty.style.display = "none";
+      badgeRes.textContent = (s.width || "?") + "×" + (s.height || "?");
+      badgeRes.classList.add("show");
+      badgeNote.textContent = label;
+      badgeNote.classList.add("show");
+      e.res.textContent = (s.width || "?") + "×" + (s.height || "?");
+      e.setfps.textContent = s.frameRate ? fmt(s.frameRate, s.frameRate % 1 ? 1 : 0) + " fps" : "未回報";
+
+      var capMax = null;
+      try{
+        var caps = track && track.getCapabilities ? track.getCapabilities() : null;
+        if (caps && caps.frameRate && caps.frameRate.max) capMax = caps.frameRate.max;
+      }catch(err){}
+
+      return video.play().catch(function(){}).then(function(){
+        setStatus(label + "：暖機中，馬上開始實測…");
+        return sleep(WARMUP_MS);
+      }).then(function(){
+        setStatus(label + "：實測 3 秒中，請拿穩手機…");
+        progress.classList.add("show");
+        badgeFps.classList.add("show");
+        badgeFps.innerHTML = "… <small>fps</small>";
+        return measureFps(function(liveFps, ratio){
+          progressBar.style.width = (ratio * 100).toFixed(0) + "%";
+          if (liveFps) badgeFps.innerHTML = fmt(liveFps) + " <small>fps</small>";
+        });
+      }).then(function(m){
+        progress.classList.remove("show");
+        progressBar.style.width = "0";
+        badgeFps.innerHTML = fmt(m.fps) + " <small>fps</small>";
+        e.fps.innerHTML = fmt(m.fps) + "<small> fps</small>";
+        e.fps.classList.remove("dim");
+        e.method.textContent = m.method;
+        var pass = m.fps >= PASS_FPS;
+        e.tag.textContent = pass ? "達到 60 幀等級" : "沒到 60 幀";
+        e.tag.className = "tag " + (pass ? "ok" : "no");
+        return { label:label, reqW:w, reqH:h, width:s.width, height:s.height,
+                 settingsFps:s.frameRate || null, capMax:capMax,
+                 measured:m.fps, frames:m.frames, method:m.method, pass:pass };
+      });
+    }).then(function(result){
+      stopStream();
+      return sleep(450).then(function(){ return result; });
+    }, function(err){
+      stopStream();
+      e.tag.textContent = "開啟失敗"; e.tag.className = "tag no";
+      throw err;
+    });
+  }
+
+  function explainError(err){
+    var name = err && err.name ? err.name : "";
+    if (name === "NotAllowedError" || name === "SecurityError"){
+      /* 原因分三種（外框擋／本站被封鎖／Chrome App 權限被系統關），
+         fail() 會依診斷結果決定上方面板顯示哪一套步驟 */
+      var cause = (diag.iframe && diag.policyCamera === false) ? "frame-blocked" :
+                  (permState === "denied") ? "site-blocked" : "app-permission";
+      return { title:"前鏡頭權限被拒絕", perm:true, cause:cause,
+        body:"瀏覽器沒有拿到相機權限，而且沒有跳出詢問。頁面上方已依診斷結果顯示對應的開法，" +
+             "照著做完再按「我開好了，重新測試」。" };
+    }
+    if (name === "NotFoundError" || name === "DevicesNotFoundError"){
+      return { title:"找不到前鏡頭",
+        body:"這台裝置沒有可用的前鏡頭，或瀏覽器看不到它。換一支有前鏡頭的手機再測。" };
+    }
+    if (name === "NotReadableError" || name === "TrackStartError"){
+      return { title:"前鏡頭被其他程式占用",
+        body:"相機可能正被其他 App 使用中。關掉相機、視訊通話等 App，再重新測試。" };
+    }
+    return { title:"前鏡頭開啟失敗",
+      body:"錯誤類型：" + (name || "未知") + (err && err.message ? "（" + err.message + "）" : "") +
+           "。建議用 Android 版 Chrome 開這個頁面再測一次。" };
+  }
+
+  function showVerdict(html, cls){
+    verdictEl.innerHTML = html;
+    verdictEl.className = "verdict show " + (cls || "");
+  }
+
+  function buildReport(r1080, r720, verdictLine){
+    function line(r){
+      return r.label + "（要求 " + r.reqW + "×" + r.reqH + " · 60fps）：實際 " +
+        (r.width || "?") + "×" + (r.height || "?") +
+        "，系統回報 " + (r.settingsFps ? fmt(r.settingsFps) + "fps" : "未回報") +
+        "，實測 " + fmt(r.measured) + "fps（" + r.method + "）" +
+        (r.capMax ? "，規格上限 " + fmt(r.capMax, 0) + "fps" : "");
+    }
+    return "前鏡頭 60 幀測試 " + VERSION + "\n" + line(r1080) + "\n" + line(r720) +
+           "\n結論：" + verdictLine + "\n診斷：\n" + diagLines().join("\n") +
+           "\n瀏覽器：" + navigator.userAgent;
+  }
+
+  function finish(r1080, r720){
+    var anyPass = r1080.pass || r720.pass;
+    var verdictLine, cls, big;
+    if (r1080.pass){
+      big = "可以！這支手機的前鏡頭在瀏覽器裡拿得到 60 幀，1080p 就達標。";
+      verdictLine = "前鏡頭可開啟，1080p 實測 " + fmt(r1080.measured) + "fps，達到 60 幀等級。";
+      cls = "good";
+    } else if (r720.pass){
+      big = "可以，但要降到 720p 才有 60 幀。";
+      verdictLine = "前鏡頭可開啟，1080p 實測 " + fmt(r1080.measured) + "fps 沒到 60；720p 實測 " +
+                    fmt(r720.measured) + "fps，達到 60 幀等級。";
+      cls = "good";
+    } else {
+      big = "這支手機在瀏覽器裡拿不到 60 幀。";
+      verdictLine = "前鏡頭可開啟，但 1080p 實測 " + fmt(r1080.measured) + "fps、720p 實測 " +
+                    fmt(r720.measured) + "fps，都沒到 60。";
+      cls = "meh";
+    }
+    var extra = "";
+    if (!anyPass && isIOS){
+      extra = "<li>iPhone 的 Safari 和 Chrome 基本上把網頁相機鎖在 30 幀，這是系統限制，不是手機壞掉。</li>";
+    } else if (!anyPass){
+      extra = "<li>可以換 Android 版 Chrome 再測一次；有些內建瀏覽器或 App 內開啟的頁面會把幀率壓在 30。</li>" +
+              "<li>環境太暗時手機也會自動降幀，到亮一點的地方再測一次比較準。</li>";
+    }
+    if (r1080.method.indexOf("rAF") === 0 || r720.method.indexOf("rAF") === 0){
+      extra += "<li>這個瀏覽器不支援逐幀實測，數字是用螢幕刷新率估的，可能比相機實際幀率高，僅供參考。</li>";
+    }
+    showVerdict(
+      "<h2>結論</h2><p class=\"big\">" + big + "</p><ul>" +
+      "<li>前鏡頭：可以開啟</li>" +
+      "<li>1080p：實際 " + (r1080.width || "?") + "×" + (r1080.height || "?") +
+        "，實測 <b>" + fmt(r1080.measured) + " fps</b></li>" +
+      "<li>720p：實際 " + (r720.width || "?") + "×" + (r720.height || "?") +
+        "，實測 <b>" + fmt(r720.measured) + " fps</b></li>" +
+      "<li>是否達到 60 幀：" + (anyPass ? "有" : "沒有") + "</li>" + extra + "</ul>", cls);
+    lastReport = buildReport(r1080, r720, verdictLine);
+    copyBtn.classList.add("show");
+    setStatus("測試完成，前鏡頭已關閉。");
+  }
+
+  function fail(err){
+    diag.lastError = (err && err.name ? err.name : "未知錯誤") +
+      (err && err.message ? "：" + err.message : "");
+    /* 失敗後重新查一次權限狀態與鏡頭數，診斷才準：
+       狀態是 denied = 本站被封鎖；prompt/granted 卻被拒 = 外框或 Chrome App 權限問題 */
+    var countDevices = (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices)
+      ? navigator.mediaDevices.enumerateDevices().then(function(list){
+          diag.videoInputs = list.filter(function(d){ return d.kind === "videoinput"; }).length;
+        }).catch(function(){})
+      : Promise.resolve();
+    return Promise.all([queryPermState(), countDevices]).then(function(res){
+      if (res[0]) permState = res[0];
+      renderDiag();
+      var info = explainError(err);
+      var iosNote = isIOS
+        ? "<li>提醒：iPhone 的 Safari／Chrome 網頁相機基本鎖 30 幀，就算開得起來也拿不到 60。</li>" : "";
+      showVerdict("<h2>" + info.title + "</h2><ul><li>" + info.body + "</li>" +
+        "<li>錯誤類型：<b>" + diag.lastError + "</b></li>" +
+        "<li>建議用 <b>Android 版 Chrome</b> 開這個頁面測試，成功率最高。</li>" + iosNote + "</ul>", "error");
+      lastReport = "前鏡頭 60 幀測試 " + VERSION + "\n結果：" + info.title + "。" + info.body +
+                   "\n診斷：\n" + diagLines().join("\n") +
+                   "\n瀏覽器：" + navigator.userAgent;
+      copyBtn.classList.add("show");
+      if (info.perm){
+        setPermContent(info.cause);
+        permPanel.classList.add("show");
+        showPermPanel();
+        setStatus("照上面步驟處理，再按「我開好了，重新測試」。");
+      } else {
+        setStatus("測試沒有完成，看下面說明。");
+      }
+    });
+  }
+
+  function startTest(){
+    if (testing) return;
+    if (permState === "denied"){ showPermPanel(); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      showVerdict("<h2>這個瀏覽器不支援開啟相機</h2><ul>" +
+        "<li>可能是用 App 內建瀏覽器開啟、或瀏覽器太舊，網頁拿不到相機。</li>" +
+        "<li>請複製連結，改用 <b>Android 版 Chrome</b> 開啟再測。</li>" +
+        (isIOS ? "<li>iPhone 請用 Safari 開；但 iPhone 網頁相機基本鎖 30 幀，拿不到 60。</li>" : "") +
+        "</ul>", "error");
+      lastReport = "前鏡頭 60 幀測試 " + VERSION + "\n結果：瀏覽器不支援 getUserMedia。\n瀏覽器：" + navigator.userAgent;
+      copyBtn.classList.add("show");
+      return;
+    }
+    testing = true;
+    startBtn.disabled = true;
+    startBtn.textContent = "測試中…";
+    verdictEl.className = "verdict";
+    copyBtn.classList.remove("show");
+    resetCard("card1080"); resetCard("card720");
+
+    var r1080 = null;
+    runRound("第一輪 1080p", "card1080", 1920, 1080)
+      .then(function(r){ r1080 = r; return runRound("第二輪 720p", "card720", 1280, 720); })
+      .then(function(r720){ finish(r1080, r720); })
+      .catch(function(err){
+        /* 第一輪就失敗多半是權限問題，直接說明；第二輪失敗但第一輪有結果，照第一輪下結論 */
+        if (r1080){
+          var fake720 = { label:"第二輪 720p", reqW:1280, reqH:720, width:null, height:null,
+                          settingsFps:null, capMax:null, measured:0, frames:0,
+                          method:"開啟失敗", pass:false };
+          finish(r1080, fake720);
+        } else {
+          return fail(err);
+        }
+      })
+      .then(function(){
+        stopStream();
+        badgeRes.classList.remove("show");
+        badgeFps.classList.remove("show");
+        badgeNote.classList.remove("show");
+        progress.classList.remove("show");
+        stageEmpty.style.display = "flex";
+        stageEmpty.querySelector("p").innerHTML = "前鏡頭已關閉<br>要再測一次按下面按鈕";
+        testing = false;
+        testedOnce = true;
+        startBtn.disabled = false;
+        startBtn.textContent = "再測一次";
+      });
+  }
+  startBtn.addEventListener("click", startTest);
+
+  /* 「我開好了」：先重新查權限，真的開了才開始測；還沒開就明說卡在哪一步 */
+  permRetryBtn.addEventListener("click", function(){
+    permNote.classList.remove("show");
+    queryPermState().then(function(state){
+      if (state === "denied"){
+        permNote.classList.add("show");
+        permNote.scrollIntoView({ behavior:"smooth", block:"center" });
+        return;
+      }
+      if (state) applyPermState(state);
+      else { permState = null; permPanel.classList.remove("show"); }
+      startTest();
+    });
+  });
+
+  copyBtn.addEventListener("click", function(){
+    function done(){ copyBtn.textContent = "已複製，貼給開發者就可以了"; }
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(lastReport).then(done, function(){ fallbackCopy(); });
+    } else fallbackCopy();
+    function fallbackCopy(){
+      var ta = document.createElement("textarea");
+      ta.value = lastReport; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try{ document.execCommand("copy"); done(); }
+      catch(e){ copyBtn.textContent = "複製失敗，請截圖這一頁"; }
+      document.body.removeChild(ta);
+    }
+  });
+
+  window.addEventListener("pagehide", stopStream);
+})();
+</script>
+</body>
+</html>
