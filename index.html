@@ -141,15 +141,15 @@
   .cam-top .switch.on{ background:#34c759; }
   .cam-top .switch.on::after{ left:21px; }
   .res-btn{ color:#fff; font-size:15px; font-weight:600; padding:8px 2px; margin-left:auto; white-space:nowrap; }
-  .stage-wrap{ flex:1; min-height:0; display:flex; align-items:center; justify-content:center;
-    background:#000; container-type:size; }
-  /* 預覽窗同時受寬、高限制，永遠塞在頂欄與底欄之間，不得溢出蓋住返回鍵等控制 */
-  .stage{ position:relative; aspect-ratio:9/16; max-width:100%; max-height:100%;
-    width:min(100%, calc((100vh - 200px) * 9 / 16));
-    width:min(100cqw, calc(100cqh * 9 / 16));
+  .stage-wrap{ flex:1; min-height:0; display:flex; background:#000; }
+  /* 預覽窗填滿螢幕寬、以及頂欄與底欄之間的全部高度，不留左右黑邊；
+     它在 flex 欄位裡只佔中間那一段，頂欄底欄永遠可見、不被蓋住 */
+  .stage{ position:relative; flex:1; width:100%; height:100%; min-height:0;
     background:#111; overflow:hidden; }
-  /* cover 只負責填滿 9:16 舞台置中顯示，不加任何 transform 放大；視角由取流規格決定 */
-  .stage video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center; }
+  /* cover 置中填滿整個預覽窗：比例不同時只裁掉上下或左右一點，不留黑邊、
+     不拉伸變形，也不加任何 transform 放大；視角由取流規格決定（原生比例、約 1 倍） */
+  .stage video{ position:absolute; inset:0; display:block; width:100%; height:100%;
+    object-fit:cover; object-position:center; }
   .stage video.mirror{ transform:scaleX(-1); }
   .grid-lines{ position:absolute; inset:0; pointer-events:none; display:none; }
   .grid-lines.on{ display:block; }
@@ -716,8 +716,8 @@ function normalize(s){
 /* 取流規格用感光元件原生方向的橫式長邊規格（1920x1080 / 1280x720）：
    感光元件是橫的，若硬要直式 1080x1920，瀏覽器會裁切放大湊比例，
    前鏡頭看起來就像開了約兩倍鏡。手機直拿時瀏覽器會把畫面轉成直式；
-   錄影存檔再用 canvas 以 cover 置中裁到 outW x outH（9:16），
-   不管實際拿到的 track 是橫是直，成片都跟預覽看到的一致。 */
+   預覽以 cover 填滿整個預覽窗（不留黑邊），錄影存檔再用 canvas 以 cover
+   置中裁到 outW x outH（9:16 直式成片），不管 track 是橫是直都成立。 */
 var RES_MODES = [
   { label:"1080 · 流暢", w:1920, h:1080, outW:1080, outH:1920, fps:60 },
   { label:"1080 · 30",   w:1920, h:1080, outW:1080, outH:1920, fps:30 },
@@ -878,8 +878,8 @@ function fmtClock(sec){
   var p = function(n){ return (n<10?"0":"") + n; };
   return p(Math.floor(sec/60)) + ":" + p(sec%60);
 }
-/* 錄影合成：把預覽畫面以 cover 方式置中裁切到 9:16 canvas 再錄，
-   成片比例與視角跟預覽一致，不受 track 實際方向／比例影響。
+/* 錄影合成：把鏡頭畫面以 cover 方式置中裁切到 9:16 canvas 再錄，
+   成片是標準直式比例、視角不放大，不受 track 實際方向／比例影響。
    前鏡頭預覽的鏡像只是 CSS，canvas 抓的是原始畫面，成片維持不鏡像（同舊版）。 */
 var recCanvas = null, recCtx = null, recRaf = null;
 function drawRecFrame(){
