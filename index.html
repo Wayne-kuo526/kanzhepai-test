@@ -328,7 +328,7 @@
         <div class="prompter-bar" id="prompterBar">
           <button class="p-btn" id="fontDown">A−</button>
           <button class="p-btn" id="fontUp">A＋</button>
-          <span class="grip">⠿ 上下拖</span>
+          <span class="grip">⠿ 上下左右拖</span>
           <button class="p-btn" id="followBtn">跟讀 🎙</button>
         </div>
         <div class="speed-row">
@@ -376,7 +376,7 @@ var THEMES = [
   ["咖啡","#7a4a21"],["水泥灰","#5c5c5e"],["純黑","#111111"],["白色","#ffffff"]
 ];
 var settings = { bg:"gray", theme:"#f5c518", lang:"hant", sens:60, pasteTitle:true,
-                 grid:false, fontSize:30, promptW:0, promptH:0, speed:3.5 };
+                 grid:false, fontSize:30, promptW:0, promptH:0, promptX:0, promptY:0, speed:3.5 };
 try {
   var saved = JSON.parse(localStorage.getItem(LS_SETTINGS) || "null");
   if (saved) for (var k in saved) settings[k] = saved[k];
@@ -944,24 +944,60 @@ function paintFollow(){
       box.scrollTop = Math.max(0, target);
   }
 }
-/* 上下拖動 */
+/* 上下左右拖動：整框夾在攝影機預覽窗（stage）範圍內，不得超出 */
+function clampPrompter(){
+  var panel = $("prompter"), stage = $("stage");
+  if (!stage.clientWidth || !stage.clientHeight || !panel.offsetWidth) return;
+  /* 框比預覽窗還大時先縮到放得下 */
+  var maxW = Math.max(120, stage.clientWidth - 12);
+  var maxH = Math.max(100, stage.clientHeight - 12);
+  if (panel.style.width && panel.offsetWidth > maxW) panel.style.width = maxW + "px";
+  if (panel.style.height && panel.offsetHeight > maxH) {
+    panel.style.maxHeight = "none";
+    panel.style.height = maxH + "px";
+  }
+  var maxLeft = Math.max(6, stage.clientWidth - panel.offsetWidth - 6);
+  var maxTop = Math.max(6, stage.clientHeight - panel.offsetHeight - 6);
+  var left = Math.max(6, Math.min(maxLeft, panel.offsetLeft));
+  var top = Math.max(6, Math.min(maxTop, panel.offsetTop));
+  if (left !== panel.offsetLeft) {
+    if (!panel.style.width) panel.style.width = panel.offsetWidth + "px";
+    panel.style.right = "auto";
+    panel.style.left = left + "px";
+  }
+  if (top !== panel.offsetTop) panel.style.top = top + "px";
+}
+window.addEventListener("resize", clampPrompter);
 (function(){
   var bar = $("prompterBar"), panel = $("prompter"), stage = $("stage");
-  var dragging = false, startY = 0, startTop = 0;
+  var dragging = false, startX = 0, startY = 0, startLeft = 0, startTop = 0;
   bar.addEventListener("pointerdown", function(e){
     if (e.target.closest("button")) return;
-    dragging = true; startY = e.clientY;
-    startTop = panel.offsetTop;
+    dragging = true; startX = e.clientX; startY = e.clientY;
+    startLeft = panel.offsetLeft; startTop = panel.offsetTop;
+    /* 凍結目前寬度，改用 left 定位才能左右移（原本 left+right 撐滿寬度） */
+    panel.style.width = panel.offsetWidth + "px";
+    panel.style.right = "auto";
+    panel.style.left = startLeft + "px";
+    panel.style.top = startTop + "px";
     bar.setPointerCapture(e.pointerId);
   });
   bar.addEventListener("pointermove", function(e){
     if (!dragging) return;
+    var maxLeft = Math.max(6, stage.clientWidth - panel.offsetWidth - 6);
     var maxTop = Math.max(6, stage.clientHeight - panel.offsetHeight - 6);
-    var top = Math.max(6, Math.min(maxTop, startTop + (e.clientY - startY)));
-    panel.style.top = top + "px";
+    panel.style.left = Math.max(6, Math.min(maxLeft, startLeft + (e.clientX - startX))) + "px";
+    panel.style.top = Math.max(6, Math.min(maxTop, startTop + (e.clientY - startY))) + "px";
   });
   ["pointerup","pointercancel"].forEach(function(ev){
-    bar.addEventListener(ev, function(){ dragging = false; });
+    bar.addEventListener(ev, function(){
+      if (!dragging) return;
+      dragging = false;
+      clampPrompter();
+      settings.promptX = panel.offsetLeft;
+      settings.promptY = panel.offsetTop;
+      saveSettings();
+    });
   });
 })();
 $("fontUp").onclick = function(){
@@ -975,13 +1011,19 @@ $("fontDown").onclick = function(){
 /* 提詞視窗調大小（右下角拖曳，記住大小） */
 function applyPrompterSize(){
   var panel = $("prompter"), stage = $("stage");
-  if (!settings.promptW || !settings.promptH) return;
-  var w = Math.min(settings.promptW, stage.clientWidth - panel.offsetLeft - 6);
-  var h = Math.min(settings.promptH, stage.clientHeight - panel.offsetTop - 6);
-  panel.style.right = "auto";
-  panel.style.maxHeight = "none";
-  panel.style.width = Math.max(200, w) + "px";
-  panel.style.height = Math.max(140, h) + "px";
+  if (!stage.clientWidth || !stage.clientHeight) return;
+  if (settings.promptX) panel.style.left = settings.promptX + "px";
+  if (settings.promptY) panel.style.top = settings.promptY + "px";
+  if (settings.promptW && settings.promptH) {
+    var maxW = Math.max(120, stage.clientWidth - 12);
+    var maxH = Math.max(100, stage.clientHeight - 12);
+    panel.style.right = "auto";
+    panel.style.maxHeight = "none";
+    panel.style.width = Math.max(Math.min(200, maxW), Math.min(settings.promptW, maxW)) + "px";
+    panel.style.height = Math.max(Math.min(140, maxH), Math.min(settings.promptH, maxH)) + "px";
+  }
+  /* 還原大小／位置後再夾一次，確保整框都在預覽窗內 */
+  clampPrompter();
 }
 (function(){
   var handle = $("prompterResize"), panel = $("prompter"), stage = $("stage");
@@ -998,17 +1040,24 @@ function applyPrompterSize(){
   });
   handle.addEventListener("pointermove", function(e){
     if (!resizing) return;
-    var maxW = stage.clientWidth - panel.offsetLeft - 6;
-    var maxH = stage.clientHeight - panel.offsetTop - 6;
-    panel.style.width = Math.max(200, Math.min(maxW, startW + (e.clientX - startX))) + "px";
-    panel.style.height = Math.max(140, Math.min(maxH, startH + (e.clientY - startY))) + "px";
+    var maxW = Math.max(120, stage.clientWidth - panel.offsetLeft - 6);
+    var maxH = Math.max(100, stage.clientHeight - panel.offsetTop - 6);
+    panel.style.width = Math.max(Math.min(200, maxW),
+      Math.min(maxW, startW + (e.clientX - startX))) + "px";
+    panel.style.height = Math.max(Math.min(140, maxH),
+      Math.min(maxH, startH + (e.clientY - startY))) + "px";
+    /* 調大小後位置也要夾限，整框不得超出預覽窗 */
+    clampPrompter();
   });
   ["pointerup","pointercancel"].forEach(function(ev){
     handle.addEventListener(ev, function(){
       if (!resizing) return;
       resizing = false;
+      clampPrompter();
       settings.promptW = panel.offsetWidth;
       settings.promptH = panel.offsetHeight;
+      settings.promptX = panel.offsetLeft;
+      settings.promptY = panel.offsetTop;
       saveSettings();
     });
   });
