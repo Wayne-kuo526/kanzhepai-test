@@ -186,6 +186,7 @@
   .p-btn{ color:#fff; font-size:14px; font-weight:700; padding:7px 9px; white-space:nowrap; border-radius:999px;
     background:rgba(255,255,255,.16); min-height:36px; }
   .p-btn.on{ background:var(--accent); color:#1c1c1e; }
+  #fixedBtn.on{ background:#34c759; color:#fff; }
   .speed-row{ flex:none; display:flex; align-items:center; gap:6px; padding:2px 10px 6px; }
   .speed-val{ flex:1; text-align:center; color:rgba(255,255,255,.75); font-size:13.5px;
     font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -316,7 +317,7 @@
       </div>
     </div>
     <button class="wide-btn" id="checkCamBtn">檢查手機鏡頭</button>
-    <div class="version">看著拍網頁版 v1</div>
+    <div class="version">看著拍網頁版 v2（離線跟讀）</div>
   </div>
 </section>
 
@@ -339,10 +340,10 @@
           <span class="grip">⠿ 上下左右拖</span>
           <button class="p-btn" id="fontDown">A−</button>
           <button class="p-btn" id="fontUp">A＋</button>
-          <button class="p-btn" id="followBtn" aria-pressed="false">跟讀 🎙</button>
+          <button class="p-btn" id="followBtn" aria-label="回到稿子起點">重頭</button>
         </div>
         <div class="speed-row">
-          <button class="p-btn" id="fixedBtn">捲軸 ▶</button>
+          <button class="p-btn" id="fixedBtn" aria-pressed="false">捲軸</button>
           <button class="p-btn" id="speedDown" aria-label="捲軸變慢">慢－</button>
           <span class="speed-val" id="speedVal">3.5 字/秒</span>
           <button class="p-btn" id="speedUp" aria-label="捲軸變快">快＋</button>
@@ -690,7 +691,7 @@ $("checkCamBtn").onclick = function(){
   var lines = [];
   lines.push("相機功能：" + (navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? "支援" : "不支援（請用 Chrome / Safari 開啟）"));
   lines.push("錄影存檔：" + (window.MediaRecorder ? "支援" : "不支援（此瀏覽器無法錄影存檔）"));
-  lines.push("語音跟讀：" + ((window.SpeechRecognition || window.webkitSpeechRecognition) ? "支援" : "不支援（請用手機的 Chrome 開）"));
+  lines.push("語音跟讀：離線辨識（第一次開相機下載約 35MB，之後飛航可用）");
   function show(extra){
     showModal("檢查手機鏡頭", lines.concat(extra || []).join("\n"), [{ label:"好", cls:"btn-dark" }]);
   }
@@ -777,11 +778,8 @@ function attachStream(stream){
   v.classList.toggle("mirror", facing === "user");
   v.play().catch(function(){});
   resetZoomTo1x(stream);
-  /* 翻鏡頭／切畫質換了新流：跟讀開著的話把麥克風還給辨識並重啟它 */
-  if (followOn) {
-    if (!isRecording()) setCamAudioEnabled(false);
-    restartRecogSoon(600);
-  }
+  /* 翻鏡頭／切畫質換了新流：離線跟讀改接新流的同一條音訊軌 */
+  if (followOn) attachOfflineAudio();
 }
 function startStream(){
   $("camMsg").classList.remove("on");
@@ -832,6 +830,7 @@ function openCamera(script){
   buildPrompter(script ? script.body : "");
   applyPrompterSize();
   startStream();
+  startFollow(); /* 跟讀預設開啟 */
 }
 function leaveCamera(){
   stopFollow();
@@ -875,6 +874,7 @@ $("promptSwitch").onclick = function(){
   $("prompter").classList.toggle("on", on);
   $("promptSwitch").classList.toggle("on", on);
   if (!on) { stopFollow(); stopFixed(); }
+  else if (!fixedOn) startFollow();
 };
 /* 點畫面對焦提示 */
 $("stage").addEventListener("click", function(e){
@@ -946,7 +946,6 @@ function stopRecCanvas(){
 $("recBtn").onclick = function(){
   if (recorder && recorder.state === "recording") { stopRecording(); return; }
   if (!camStream) { toast("相機還沒開好，等一下再按"); return; }
-  /* 跟讀時音訊軌是關著的（讓辨識獨占麥克風），錄影前先打開才錄得到聲音 */
   setCamAudioEnabled(true);
   var mime = pickMime();
   if (mime === null) {
@@ -989,16 +988,15 @@ $("recBtn").onclick = function(){
   recTimer = setInterval(function(){
     $("recTime").textContent = fmtClock(Math.floor((Date.now()-recStart)/1000));
   }, 500);
-  /* 錄影搶了麥克風之後重啟辨識，讓跟讀在錄影中也能繼續收到聲音 */
-  if (followOn) restartRecogSoon(500);
+  /* 離線跟讀吃同一條音訊軌，錄影不中斷；只有線上備援需要重搶麥克風 */
+  if (followOn && asrMode === "webkit") restartRecogSoon(500);
 };
 function stopRecording(){
   if (recorder && recorder.state === "recording") recorder.stop();
   clearInterval(recTimer);
   $("recBtn").classList.remove("recording");
   $("recBadge").classList.remove("on");
-  /* 錄完把麥克風還給跟讀辨識 */
-  if (followOn) { setCamAudioEnabled(false); restartRecogSoon(500); }
+  if (followOn && asrMode === "webkit") restartRecogSoon(500);
 }
 function onRecordingStopped(){
   stopRecCanvas();
@@ -1199,13 +1197,7 @@ function setCamAudioEnabled(on){
   if (!camStream) return;
   camStream.getAudioTracks().forEach(function(t){ t.enabled = on; });
 }
-function setFollowBtn(){
-  var btn = $("followBtn");
-  btn.classList.toggle("on", followOn);
-  btn.classList.toggle("listening", followOn);
-  btn.setAttribute("aria-pressed", followOn ? "true" : "false");
-  btn.textContent = followOn ? "● 跟讀中" : "跟讀 🎙";
-}
+function setFollowBtn(){} /* 跟讀預設開啟，按鈕改「重頭」 */
 function heardStatus(msg){ $("heardText").textContent = msg; }
 
 /* 對齊：拿聽到的尾段跟稿子比對，只往前推進、不倒退；
@@ -1241,6 +1233,160 @@ function matchHeard(transcript){
     }
   });
   if (best) { followPos = Math.min(best.end, normScript.length); paintFollow(); }
+}
+
+
+/* ---------- 離線跟讀（sherpa-onnx WASM，吃錄影同一條音訊軌） ---------- */
+var asrMode = "offline"; /* offline | webkit（模型載入失敗備援） */
+var asrState = "idle";   /* idle | loading | ready | failed */
+var asrRecognizer = null, asrStream = null, asrFinalText = "";
+var asrCtx = null, asrSource = null, asrNode = null, asrPending = [];
+function loadScript(src){
+  return new Promise(function(resolve, reject){
+    var el = document.createElement("script");
+    el.src = src; el.onload = resolve; el.onerror = reject;
+    document.head.appendChild(el);
+  });
+}
+function loadOfflineAsr(){
+  if (asrState === "ready") return Promise.resolve(true);
+  if (asrState === "loading") return asrLoadPromise;
+  asrState = "loading";
+  heardStatus("辨識引擎下載中…第一次約 35MB，建議用 Wi-Fi");
+  asrLoadPromise = loadScript("asr/sherpa-onnx-asr.js").then(function(){
+    return new Promise(function(resolve, reject){
+      var timer = setTimeout(function(){ reject(new Error("timeout")); }, 180000);
+      window.Module = {
+        locateFile: function(path){ return "asr/" + path; },
+        setStatus: function(status){
+          var m = String(status).match(/Downloading data\.\.\. \((\d+)\/(\d+)\)/);
+          if (m) {
+            var pct = Math.floor(Number(m[1]) * 100 / Math.max(1, Number(m[2])));
+            heardStatus("辨識引擎下載中… " + pct + "%（第一次約 35MB）");
+          }
+        },
+        onRuntimeInitialized: function(){
+          clearTimeout(timer);
+          try {
+            asrRecognizer = createOnlineRecognizer(window.Module);
+            asrState = "ready";
+            resolve(true);
+          } catch(e) { reject(e); }
+        }
+      };
+      loadScript("asr/sherpa-onnx-wasm-main-asr.js").catch(reject);
+    });
+  }).then(function(){ return true; }).catch(function(){
+    asrState = "failed";
+    return false;
+  });
+  return asrLoadPromise;
+}
+var asrLoadPromise = null;
+function downsampleTo16k(input, rate){
+  if (rate === 16000) return input;
+  var ratio = rate / 16000;
+  var outLen = Math.floor(input.length / ratio);
+  var out = new Float32Array(outLen);
+  for (var i = 0; i < outLen; i++) {
+    var start = Math.floor(i * ratio), end = Math.min(input.length, Math.floor((i + 1) * ratio));
+    var sum = 0;
+    for (var j = start; j < end; j++) sum += input[j];
+    out[i] = sum / Math.max(1, end - start);
+  }
+  return out;
+}
+function feedOfflinePcm(samples, rate){
+  if (!followOn || asrState !== "ready" || !asrStream) return;
+  var pcm = downsampleTo16k(samples, rate);
+  asrPending.push(pcm);
+  var total = 0;
+  asrPending.forEach(function(c){ total += c.length; });
+  if (total < 1600) return; /* 累積約 0.1 秒再餵 */
+  var merged = new Float32Array(total), off = 0;
+  asrPending.forEach(function(c){ merged.set(c, off); off += c.length; });
+  asrPending = [];
+  try {
+    asrStream.acceptWaveform(16000, merged);
+    while (asrRecognizer.isReady(asrStream)) asrRecognizer.decode(asrStream);
+    var text = asrRecognizer.getResult(asrStream).text || "";
+    var all = asrFinalText + text;
+    if (normalize(all)) {
+      heardAnything = true;
+      var shown = all.slice(-24);
+      heardStatus("聽到：" + (settings.lang === "hans" ? toHans(shown) : toHant(shown)));
+    }
+    matchHeard(all);
+    if (asrRecognizer.isEndpoint(asrStream)) {
+      asrFinalText = all;
+      asrRecognizer.reset(asrStream);
+    }
+  } catch(e) { /* 單次解碼失敗不中斷跟讀 */ }
+}
+function detachOfflineAudio(){
+  if (asrNode) { try { asrNode.disconnect(); } catch(e){} asrNode = null; }
+  if (asrSource) { try { asrSource.disconnect(); } catch(e){} asrSource = null; }
+  asrPending = [];
+}
+function attachOfflineAudio(){
+  if (!followOn || asrMode !== "offline" || asrState !== "ready") return;
+  if (!camStream || !camStream.getAudioTracks().length) return;
+  detachOfflineAudio();
+  if (!asrStream) asrStream = asrRecognizer.createStream();
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  if (!asrCtx) asrCtx = new AC();
+  if (asrCtx.state === "suspended") asrCtx.resume().catch(function(){});
+  asrSource = asrCtx.createMediaStreamSource(
+    new MediaStream(camStream.getAudioTracks()));
+  var rate = asrCtx.sampleRate;
+  if (asrCtx.audioWorklet) {
+    var code = "class P extends AudioWorkletProcessor{process(i){var c=i[0][0];" +
+      "if(c)this.port.postMessage(c.slice(0));return true;}}" +
+      "registerProcessor('kanzhepai-pcm',P);";
+    var url = URL.createObjectURL(new Blob([code], { type:"application/javascript" }));
+    asrCtx.audioWorklet.addModule(url).then(function(){
+      if (!followOn || !asrSource) return;
+      asrNode = new AudioWorkletNode(asrCtx, "kanzhepai-pcm");
+      asrNode.port.onmessage = function(e){ feedOfflinePcm(e.data, rate); };
+      asrSource.connect(asrNode);
+    }).catch(function(){ attachScriptProcessor(rate); });
+  } else attachScriptProcessor(rate);
+}
+function attachScriptProcessor(rate){
+  if (!asrCtx || !asrSource) return;
+  asrNode = asrCtx.createScriptProcessor(4096, 1, 1);
+  asrNode.onaudioprocess = function(e){
+    feedOfflinePcm(e.inputBuffer.getChannelData(0).slice(0), rate);
+  };
+  asrSource.connect(asrNode);
+  asrNode.connect(asrCtx.destination);
+}
+function startFollow(){
+  if (followOn) return;
+  followOn = true; finalHeard = ""; heardAnything = false;
+  asrFinalText = "";
+  heardStatus("聆聽中…開始念吧（聽到的字會顯示在這裡）");
+  if (asrMode === "webkit") { startRecog(); return; }
+  loadOfflineAsr().then(function(ok){
+    if (!followOn) return;
+    if (ok) {
+      asrStream = asrRecognizer.createStream();
+      heardStatus("聆聽中…開始念吧（聽到的字會顯示在這裡）");
+      attachOfflineAudio();
+    } else {
+      /* 模型載入失敗退線上辨識（錄影時可能被搶麥克風，屬備援） */
+      asrMode = "webkit";
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        heardStatus("離線引擎載入失敗，改用線上辨識（錄影時可能聽不到）");
+        recogLang = "zh-TW"; netErrCount = 0; audioErrCount = 0;
+        startRecog();
+      } else {
+        heardStatus("離線引擎載入失敗，這個瀏覽器也沒有線上辨識，可以改用捲軸");
+      }
+    }
+  });
 }
 
 function scheduleRecogRestart(delay){
@@ -1353,65 +1499,69 @@ function stopFollow(){
   recogGen++;
   if (recogRestartTimer) { clearTimeout(recogRestartTimer); recogRestartTimer = null; }
   if (recog) { try { recog.onend = null; recog.onerror = null; recog.stop(); } catch(e){} recog = null; }
-  setFollowBtn();
-  if (!isRecording()) setCamAudioEnabled(true);
+  detachOfflineAudio();
+  setCamAudioEnabled(true);
 }
 $("followBtn").onclick = function(){
-  if (followOn) { stopFollow(); heardStatus(""); return; }
-  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    showModal("這個瀏覽器不支援語音跟讀",
-      "提詞稿還是可以看，用手指上下滑，或用捲軸推進。想用跟讀，請用手機的 Chrome 開這個連結。",
-      [{ label:"知道了", cls:"btn-dark" }]);
-    return;
-  }
-  stopFixed();
-  followOn = true; finalHeard = ""; heardAnything = false;
-  recogLang = "zh-TW"; netErrCount = 0; audioErrCount = 0;
-  setFollowBtn();
-  heardStatus("聆聽中…開始念吧（聽到的字會顯示在這裡）");
-  if (!isRecording()) setCamAudioEnabled(false);
-  startRecog();
+  followPos = 0; finalHeard = ""; asrFinalText = ""; heardAnything = false;
+  $("prompterText").scrollTop = 0;
+  paintFollow();
+  if (asrRecognizer && asrStream) { try { asrRecognizer.reset(asrStream); } catch(e){} }
+  if (!fixedOn && !followOn) startFollow();
+  heardStatus("回到起點，開始念吧");
 };
 document.addEventListener("visibilitychange", function(){
-  if (!document.hidden && followOn) restartRecogSoon(300);
+  if (!document.hidden && followOn && asrMode === "webkit") restartRecogSoon(300);
 });
 
-/* ---------- 捲軸推進（與跟讀二選一） ---------- */
-var fixedOn = false, fixedTimer = null, fixedAcc = 0, fixedLast = 0;
+/* ---------- 捲軸：整段平順上捲、無高亮（與跟讀二選一） ---------- */
+var fixedOn = false, fixedRaf = null, fixedLast = 0, fixedScrollPos = 0;
+function clearFollowHighlight(){
+  charSpans.forEach(function(span){ span.className = ""; });
+}
 function stopFixed(){
   fixedOn = false;
-  if (fixedTimer) { clearInterval(fixedTimer); fixedTimer = null; }
+  if (fixedRaf) { cancelAnimationFrame(fixedRaf); fixedRaf = null; }
   var btn = $("fixedBtn");
-  if (btn) { btn.classList.remove("on"); btn.textContent = "捲軸 ▶"; }
+  if (btn) { btn.classList.remove("on"); btn.setAttribute("aria-pressed","false"); }
 }
 function startFixed(){
-  stopFollow();
+  stopFollow(); /* 切捲軸自動解除跟讀 */
+  clearFollowHighlight(); /* 清掉跟讀黃底 */
+  var box = $("prompterText");
   if (!normScript) { toast("這篇還沒有內文"); return; }
-  if (followPos >= normScript.length) { followPos = 0; paintFollow(); }
-  fixedOn = true; fixedAcc = 0; fixedLast = Date.now();
+  if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) box.scrollTop = 0;
+  fixedScrollPos = box.scrollTop;
+  fixedOn = true; fixedLast = performance.now();
   var btn = $("fixedBtn");
-  btn.classList.add("on"); btn.textContent = "捲軸 ⏸";
+  btn.classList.add("on"); btn.setAttribute("aria-pressed","true");
   $("heardText").textContent = "捲軸中 · " + settings.speed + " 字/秒";
-  fixedTimer = setInterval(function(){
-    var now = Date.now();
-    fixedAcc += settings.speed * (now - fixedLast) / 1000;
-    fixedLast = now;
-    var advanced = false;
-    while (fixedAcc >= 1 && followPos < normScript.length) {
-      followPos++; fixedAcc -= 1; advanced = true;
-    }
-    if (advanced) paintFollow();
-    if (followPos >= normScript.length) {
+  var step = function(now){
+    if (!fixedOn) return;
+    var dt = Math.min(100, now - fixedLast); fixedLast = now;
+    /* 字/秒換算像素/秒：全文高度除以字數 */
+    var pxPerChar = box.scrollHeight / Math.max(1, normScript.length);
+    fixedScrollPos += settings.speed * pxPerChar * dt / 1000;
+    var maxTop = Math.max(0, box.scrollHeight - box.clientHeight);
+    if (fixedScrollPos >= maxTop) {
+      box.scrollTop = maxTop;
       stopFixed();
       $("heardText").textContent = "捲軸唸完了，再按一次從頭開始";
+      startFollow();
+      return;
     }
-  }, 100);
+    box.scrollTop = fixedScrollPos;
+    fixedRaf = requestAnimationFrame(step);
+  };
+  fixedRaf = requestAnimationFrame(step);
 }
 $("fixedBtn").onclick = function(){
-  if (fixedOn) { stopFixed(); $("heardText").textContent = ""; }
-  else startFixed();
+  if (fixedOn) {
+    stopFixed(); $("heardText").textContent = "";
+    startFollow(); /* 關捲軸回跟讀（預設模式） */
+  } else startFixed();
 };
+
 function adjustSpeed(delta){
   settings.speed = Math.min(10, Math.max(1,
     Math.round((settings.speed + delta) * 10) / 10));
@@ -1424,6 +1574,9 @@ $("speedUp").onclick = function(){ adjustSpeed(0.5); };
 /* ---------- 啟動 ---------- */
 applySettings();
 renderLibrary();
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(function(){});
+}
 })();
 </script>
 </body>
