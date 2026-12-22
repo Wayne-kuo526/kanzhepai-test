@@ -8,7 +8,7 @@
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   :root{
-    --accent:#f5c518;
+    --accent:#f5c518; --accent-ink:#1c1c1e;
     --ink:#1c1c1e; --sub:#7a7a7e; --card:#ffffff; --page:#e9e9ea;
     --btn-dark:#4a4a4c; --btn-light:#e3e3e5; --line:#d8d8da; --red:#d63a2f;
     --bottom-pad:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
@@ -16,7 +16,6 @@
   body[data-bg="white"]{ --page:#ffffff; --card:#f4f4f5; --btn-light:#ececee; }
   body[data-bg="dark"]{ --page:#161617; --card:#262627; --ink:#f2f2f3; --sub:#a7a7ab;
     --btn-dark:#f2f2f3; --btn-light:#3a3a3c; --line:#3d3d3f; }
-  body[data-bg="dark"] .btn-dark{ color:#161617; }
   body[data-bg="dark"] input, body[data-bg="dark"] textarea{ color:var(--ink); }
   html,body{ height:100%; }
   body{ margin:0; background:var(--page); color:var(--ink);
@@ -59,11 +58,11 @@
     border-radius:50%; border:2px solid #b9b9bc; display:none; align-items:center;
     justify-content:center; font-size:16px; font-weight:900; color:#1c1c1e; background:transparent; }
   body.batch .card .check{ display:flex; }
-  .card.selected{ opacity:.55; }
+  .card.selected{ opacity:.55; box-shadow:0 0 0 2px var(--accent); }
   .card.selected .check{ background:var(--accent); border-color:var(--accent); }
   .empty{ text-align:center; color:var(--sub); padding:70px 30px; line-height:1.9; font-size:16px; }
   #fab{ position:absolute; right:22px; bottom:calc(26px + var(--bottom-pad));
-    width:64px; height:64px; border-radius:50%; background:var(--accent); color:#1c1c1e;
+    width:64px; height:64px; border-radius:50%; background:var(--accent); color:var(--accent-ink);
     font-size:36px; font-weight:300; line-height:1; box-shadow:0 6px 18px rgba(0,0,0,.25); z-index:5; }
   body.batch #fab{ display:none; }
   #batchDelete{ position:absolute; right:22px; bottom:calc(26px + var(--bottom-pad)); z-index:5;
@@ -79,7 +78,7 @@
   .page-title{ font-size:30px; font-weight:800; margin:4px 18px 14px; flex:none; }
   .btn{ border-radius:14px; font-size:17px; font-weight:600; padding:15px 10px; }
   .btn-light{ background:var(--card); box-shadow:0 1px 4px rgba(0,0,0,.07); }
-  .btn-dark{ background:var(--btn-dark); color:#fff; }
+  .btn-dark{ background:var(--accent); color:var(--accent-ink); border:1px solid var(--line); }
   .btn-danger{ background:var(--card); color:var(--red); box-shadow:0 1px 4px rgba(0,0,0,.07); }
   /* 撥鈕開關 */
   .switch{ position:relative; width:58px; height:34px; flex:none; border-radius:999px;
@@ -87,7 +86,7 @@
   .switch::after{ content:""; position:absolute; top:3px; left:3px; width:28px; height:28px;
     border-radius:50%; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.3);
     transition:left .18s ease; }
-  .switch.on{ background:#34c759; }
+  .switch.on{ background:var(--accent); }
   .switch.on::after{ left:27px; }
   .switch:active{ transform:none; filter:brightness(1.08); }
   /* ---------- 編輯頁 ---------- */
@@ -118,14 +117,14 @@
   .seg{ display:flex; gap:10px; }
   .seg button{ flex:1; border-radius:12px; padding:13px 4px; font-size:16.5px; font-weight:600;
     background:var(--btn-light); border:2px solid transparent; }
-  .seg button.sel{ background:var(--btn-dark); color:#fff; }
-  body[data-bg="dark"] .seg button.sel{ color:#161617; }
-  .seg button.sel-outline{ background:var(--card); border-color:#8e8e93; }
+  .seg button.sel{ background:var(--accent); color:var(--accent-ink); }
+  .seg button.sel-outline{ background:var(--card); border-color:var(--accent); }
   .swatches{ display:grid; grid-template-columns:repeat(6,1fr); gap:14px 6px; }
   .swatch{ display:flex; flex-direction:column; align-items:center; gap:6px; font-size:13px;
     color:var(--sub); padding:2px 0; }
   .swatch .dot{ width:44px; height:44px; border-radius:50%; border:2px solid rgba(0,0,0,.12); }
-  .swatch.sel .dot{ box-shadow:0 0 0 3px var(--card), 0 0 0 5.5px #8e8e93; }
+  .swatch.sel{ color:var(--ink); font-weight:800; }
+  .swatch.sel .dot{ box-shadow:0 0 0 3px var(--card), 0 0 0 6px var(--accent); transform:scale(1.08); }
   .wide-btn{ width:100%; background:var(--card); border-radius:16px; padding:18px;
     font-size:17.5px; font-weight:600; box-shadow:0 1px 4px rgba(0,0,0,.07); margin-bottom:16px; }
   .version{ text-align:center; color:var(--sub); font-size:14px; padding:6px 0 10px; }
@@ -138,7 +137,7 @@
   .cam-ctl{ display:flex; align-items:center; gap:6px; font-size:15.5px; font-weight:600; white-space:nowrap; }
   .cam-top .switch{ width:46px; height:28px; min-height:28px; background:#555; }
   .cam-top .switch::after{ width:22px; height:22px; }
-  .cam-top .switch.on{ background:#34c759; }
+  .cam-top .switch.on{ background:var(--accent); }
   .cam-top .switch.on::after{ left:21px; }
   .res-btn{ color:#fff; font-size:15px; font-weight:600; padding:8px 2px; margin-left:auto; white-space:nowrap; }
   .stage-wrap{ flex:1; min-height:0; display:flex; background:#000; }
@@ -158,7 +157,7 @@
   .grid-lines i:nth-child(2){ left:66.66%; top:0; width:1px; height:100%; }
   .grid-lines i:nth-child(3){ top:33.33%; left:0; height:1px; width:100%; }
   .grid-lines i:nth-child(4){ top:66.66%; left:0; height:1px; width:100%; }
-  .focus-box{ position:absolute; width:74px; height:74px; border:2px solid #ffd60a;
+  .focus-box{ position:absolute; width:74px; height:74px; border:2px solid var(--accent);
     border-radius:6px; transform:translate(-50%,-50%) scale(1.25); opacity:0;
     pointer-events:none; transition:transform .18s ease, opacity .3s ease; }
   .focus-box.show{ opacity:1; transform:translate(-50%,-50%) scale(1); }
@@ -185,7 +184,7 @@
     overflow:hidden; text-overflow:ellipsis; }
   .p-btn{ color:#fff; font-size:14px; font-weight:700; padding:7px 9px; white-space:nowrap; border-radius:999px;
     background:rgba(255,255,255,.16); min-height:36px; }
-  .p-btn.on{ background:var(--accent); color:#1c1c1e; }
+  .p-btn.on{ background:var(--accent); color:var(--accent-ink); }
   #fixedBtn.on{ background:#34c759; color:#fff; }
   .speed-row{ flex:none; display:flex; align-items:center; gap:6px; padding:2px 10px 6px; }
   .speed-val{ flex:1; text-align:center; color:rgba(255,255,255,.75); font-size:13.5px;
@@ -199,8 +198,8 @@
     display:flex; align-items:flex-end; justify-content:flex-end; padding:0 5px 5px 0;
     cursor:nwse-resize; touch-action:none; z-index:2; }
   .prompter-text .done{ color:rgba(255,255,255,.42); }
-  .prompter-text .cur{ background:#ffd60a; color:#1c1c1e; border-radius:4px; }
-  .heard{ flex:none; padding:0 20px 12px; font-size:14.5px; color:#ffd60a; min-height:20px;
+  .prompter-text .cur{ background:var(--accent); color:var(--accent-ink); border-radius:4px; }
+  .heard{ flex:none; padding:0 20px 12px; font-size:14.5px; color:var(--accent); min-height:20px;
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .cam-bottom{ flex:none; display:flex; align-items:center; justify-content:space-between;
     padding:16px 34px calc(20px + var(--bottom-pad)); color:#fff;
@@ -208,7 +207,29 @@
   .album-btn{ width:56px; height:56px; border:2px solid rgba(255,255,255,.75); border-radius:12px;
     color:#fff; font-size:14.5px; display:flex; align-items:center; justify-content:center;
     overflow:hidden; padding:0; }
-  .album-btn video{ width:100%; height:100%; object-fit:cover; pointer-events:none; }
+  .album-btn video,.album-btn img{ width:100%; height:100%; object-fit:cover; pointer-events:none; }
+  /* ---------- 頁內相簿 ---------- */
+  #view-album{ z-index:30; }
+  .album-head{ flex:none; display:flex; align-items:center; padding:14px 10px 4px; }
+  .album-head .page-title{ flex:1; margin:0 0 0 8px; }
+  .album-clear{ color:var(--red); font-size:16px; font-weight:700; padding:10px 14px; }
+  .album-clear:disabled{ opacity:.35; }
+  .album-usage{ flex:none; margin:0 18px 12px; color:var(--sub); font-size:14px; line-height:1.6; }
+  #albumGrid{ flex:1; overflow-y:auto; padding:2px 18px calc(30px + var(--bottom-pad));
+    display:grid; grid-template-columns:repeat(3,1fr); gap:10px; align-content:start;
+    -webkit-overflow-scrolling:touch; }
+  .album-item{ position:relative; padding:0; border-radius:14px; overflow:hidden;
+    background:#000; aspect-ratio:9/16; min-height:0; text-align:left; }
+  .album-item img,.album-item video{ width:100%; height:100%; object-fit:cover; display:block;
+    pointer-events:none; }
+  .album-item .dur{ position:absolute; right:6px; bottom:6px; background:rgba(0,0,0,.65);
+    color:#fff; font-size:12px; font-weight:700; padding:2px 7px; border-radius:999px;
+    font-variant-numeric:tabular-nums; }
+  .album-item .when{ position:absolute; left:0; right:0; bottom:0; padding:18px 8px 6px;
+    background:linear-gradient(transparent,rgba(0,0,0,.65)); color:#fff; font-size:11.5px; }
+  .album-empty{ grid-column:1/-1; text-align:center; color:var(--sub);
+    padding:70px 30px; line-height:1.9; font-size:16px; }
+  .modal .video-meta{ color:var(--sub); font-size:14px; margin:-6px 0 14px; }
   .rec-btn{ width:78px; height:78px; border-radius:50%; background:#fff; padding:7px; }
   .rec-btn i{ display:block; width:100%; height:100%; border-radius:50%; background:#ff3b30;
     transition:border-radius .2s ease, transform .2s ease; }
@@ -371,6 +392,17 @@
   </div>
 </section>
 
+<!-- 頁內相簿（網頁讀不到手機相簿，這裡放看著拍錄的影片） -->
+<section id="view-album" class="view">
+  <div class="album-head">
+    <button class="back-btn" id="albumBack"><span class="arrow">⬅</span></button>
+    <h1 class="page-title">相簿</h1>
+    <button class="album-clear" id="albumClear">清空</button>
+  </div>
+  <p class="album-usage" id="albumUsage"></p>
+  <div id="albumGrid"></div>
+</section>
+
 <div class="modal-mask" id="modalMask">
   <div class="modal" id="modalBox"></div>
 </div>
@@ -399,7 +431,7 @@ try { scripts = JSON.parse(localStorage.getItem(LS_SCRIPTS) || "null"); } catch(
 if (!scripts) {
   scripts = [{
     id: "seed1", title: "我的第一支口播影片",
-    body: "大家好，今天想跟大家分享一個我自己一直在用的小習慣。\n\n每天早上起床，我會先喝一杯溫水，再花五分鐘想一想今天最重要的三件事。聽起來很簡單，但堅持下來之後，我發現整天的節奏都變穩了。\n\n如果你也常常覺得忙了一整天，卻不知道自己在忙什麼，不妨從明天早上開始試試看。\n\n你有什麼自己的小習慣嗎？留言告訴我，我們一起交流。",
+    body: "大家好，這是我的第一支口播影片。\n今天想跟大家分享一個我最近學到的觀念，\n希望對你也有幫助。\n如果你喜歡這支影片，\n歡迎留言告訴我你的想法，\n也謝謝大家的鼓勵與支持。\n我們下一支影片見。",
     updated: Date.now()
   }];
   persistScripts();
@@ -418,7 +450,11 @@ function toast(msg){
 
 /* ---------- 彈窗 ---------- */
 var modalMask = $("modalMask"), modalBox = $("modalBox");
-function closeModal(){ modalMask.classList.remove("on"); modalBox.innerHTML = ""; }
+var modalVideoUrl = null;
+function closeModal(){
+  modalMask.classList.remove("on"); modalBox.innerHTML = "";
+  if (modalVideoUrl) { URL.revokeObjectURL(modalVideoUrl); modalVideoUrl = null; }
+}
 modalMask.addEventListener("click", function(e){ if (e.target === modalMask) closeModal(); });
 function showModal(title, text, buttons){
   modalBox.innerHTML = "<h3>" + esc(title) + "</h3>" + (text ? "<p>" + esc(text) + "</p>" : "") +
@@ -436,7 +472,7 @@ function showModal(title, text, buttons){
 
 /* ---------- 畫面切換 ---------- */
 function showView(name){
-  ["library","editor","settings","camera"].forEach(function(v){
+  ["library","editor","settings","camera","album"].forEach(function(v){
     $("view-" + v).classList.toggle("active", v === name);
   });
 }
@@ -649,6 +685,16 @@ $("bodyInput").addEventListener("paste", function(e){
 function applySettings(){
   document.body.setAttribute("data-bg", settings.bg);
   document.documentElement.style.setProperty("--accent", settings.theme);
+  /* 主題色上的文字色：亮色主題用黑字、暗色主題用白字 */
+  var hex = String(settings.theme).replace("#","");
+  var lum = 0;
+  if (hex.length === 6) {
+    var r = parseInt(hex.slice(0,2),16)/255, g = parseInt(hex.slice(2,4),16)/255,
+        b = parseInt(hex.slice(4,6),16)/255;
+    lum = 0.2126*r + 0.7152*g + 0.0722*b;
+  }
+  document.documentElement.style.setProperty("--accent-ink",
+    lum > 0.55 ? "#1c1c1e" : "#ffffff");
   $("pasteSwitch").classList.toggle("on", !!settings.pasteTitle);
   document.querySelectorAll("#bgSeg button").forEach(function(b){
     b.classList.toggle("sel-outline", b.dataset.bg === settings.bg);
@@ -998,32 +1044,215 @@ function stopRecording(){
   $("recBadge").classList.remove("on");
   if (followOn && asrMode === "webkit") restartRecogSoon(500);
 }
+function captureThumb(){
+  try {
+    var src = null, sw = 0, sh = 0;
+    if (recCanvas && recCanvas.width) { src = recCanvas; sw = recCanvas.width; sh = recCanvas.height; }
+    else {
+      var v = $("camVideo");
+      if (v && v.videoWidth) { src = v; sw = v.videoWidth; sh = v.videoHeight; }
+    }
+    if (!src) return "";
+    var c = document.createElement("canvas");
+    c.width = 270; c.height = 480;
+    var ctx = c.getContext("2d");
+    var target = 9 / 16, aspect = sw / sh, sx = 0, sy = 0, cw = sw, ch = sh;
+    if (aspect > target) { cw = sh * target; sx = (sw - cw) / 2; }
+    else { ch = sw / target; sy = (sh - ch) / 2; }
+    ctx.drawImage(src, sx, sy, cw, ch, 0, 0, 270, 480);
+    return c.toDataURL("image/jpeg", 0.72);
+  } catch(e) { return ""; }
+}
 function onRecordingStopped(){
+  var thumb = captureThumb();
+  var durationSec = Math.max(1, Math.round((Date.now() - recStart) / 1000));
   stopRecCanvas();
   var type = (recorder && recorder.mimeType) || "video/mp4";
   lastVideoExt = type.indexOf("webm") >= 0 ? "webm" : "mp4";
   var blob = new Blob(recChunks, { type:type });
   if (lastVideoUrl) URL.revokeObjectURL(lastVideoUrl);
   lastVideoUrl = URL.createObjectURL(blob);
-  var album = $("albumBtn");
-  album.innerHTML = '<video muted playsinline src="' + lastVideoUrl + '"></video>';
-  showVideoModal("錄好了");
+  var rec = { id: Date.now() + "-" + Math.floor(Math.random() * 1e6),
+              blob: blob, thumb: thumb, createdAt: Date.now(),
+              durationSec: durationSec, size: blob.size,
+              ext: lastVideoExt, type: type };
+  albumAdd(rec).then(function(){
+    refreshAlbumBtn();
+    toast("錄好了，已存進相簿");
+    showVideoModal("錄好了 · 已存進相簿", rec, lastVideoUrl);
+  }).catch(function(err){
+    refreshAlbumBtn();
+    var quota = err && (err.name === "QuotaExceededError" ||
+                         /quota/i.test(String(err.message || err)));
+    showModal(quota ? "相簿存不下了" : "相簿儲存失敗",
+      quota ? "瀏覽器給這個網站的儲存空間滿了，這支影片還沒存進相簿。請先按「下載影片」存到手機，再到相簿刪掉一些舊影片，之後就能繼續存。"
+            : "這支影片還沒存進相簿，可能是瀏覽器不支援或空間不足。請先按「下載影片」存到手機，避免遺失。",
+      [{ label:"下載影片", cls:"btn-dark", fn:function(){ downloadBlob(lastVideoUrl, videoFilename(rec)); } },
+       { label:"知道了" }]);
+  });
 }
-function showVideoModal(title){
-  if (!lastVideoUrl) { toast("還沒有錄好的影片"); return; }
-  var d = new Date(), p = function(n){ return (n<10?"0":"") + n; };
-  var fname = "看著拍-" + d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) +
-              "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + "." + lastVideoExt;
+function videoFilename(rec){
+  var d = new Date(rec ? rec.createdAt : Date.now());
+  var p = function(n){ return (n<10?"0":"") + n; };
+  return "看著拍-" + d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) +
+         "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) +
+         "." + ((rec && rec.ext) || lastVideoExt);
+}
+function downloadBlob(url, fname){
+  var a = document.createElement("a");
+  a.href = url; a.download = fname;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function fmtSize(bytes){
+  if (!bytes) return "0 MB";
+  if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + " KB";
+  return (bytes / 1024 / 1024).toFixed(1) + " MB";
+}
+function fmtWhen(ts){
+  var d = new Date(ts), p = function(n){ return (n<10?"0":"") + n; };
+  return (d.getMonth()+1) + "/" + d.getDate() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+function showVideoModal(title, rec, url){
+  if (!url) { toast("還沒有錄好的影片"); return; }
   modalBox.innerHTML = "<h3>" + esc(title) + "</h3>" +
-    '<video controls playsinline src="' + lastVideoUrl + '"></video>' +
+    '<video controls playsinline src="' + url + '"></video>' +
+    (rec ? '<div class="video-meta">' + fmtWhen(rec.createdAt) + " · " +
+           fmtClock(rec.durationSec || 0) + " · " + fmtSize(rec.size) + "</div>" : "") +
     '<div class="m-btns">' +
     '<a class="btn btn-dark" style="text-align:center;text-decoration:none" download="' +
-      fname + '" href="' + lastVideoUrl + '">下載影片</a>' +
-    '<button class="btn btn-light" id="videoClose">繼續拍</button></div>';
+      videoFilename(rec) + '" href="' + url + '">下載影片</a>' +
+    (rec && rec.id ? '<button class="btn btn-danger" id="videoDelete">刪除這支</button>' : "") +
+    '<button class="btn btn-light" id="videoClose">關閉</button></div>';
   modalBox.querySelector("#videoClose").onclick = closeModal;
+  var del = modalBox.querySelector("#videoDelete");
+  if (del) del.onclick = function(){ confirmDeleteVideo(rec); };
   modalMask.classList.add("on");
 }
-$("albumBtn").onclick = function(){ showVideoModal("上一支影片"); };
+function confirmDeleteVideo(rec){
+  showModal("刪除這支影片？", fmtWhen(rec.createdAt) + " 錄的，刪掉就找不回來了。", [
+    { label:"刪除", cls:"btn-danger", fn:function(){
+        albumDelete(rec.id).then(function(){
+          toast("已刪除");
+          refreshAlbumBtn();
+          if ($("view-album").classList.contains("active")) renderAlbum();
+        }).catch(function(){ toast("刪除失敗，再試一次"); });
+      } },
+    { label:"取消" }
+  ]);
+}
+
+/* ---------- 頁內相簿（IndexedDB） ---------- */
+var albumDbPromise = null;
+function albumDb(){
+  if (albumDbPromise) return albumDbPromise;
+  albumDbPromise = new Promise(function(resolve, reject){
+    if (!window.indexedDB) { reject(new Error("no-indexeddb")); return; }
+    var req = indexedDB.open("kanzhepai_album_v1", 1);
+    req.onupgradeneeded = function(){
+      var db = req.result;
+      if (!db.objectStoreNames.contains("videos"))
+        db.createObjectStore("videos", { keyPath:"id" });
+    };
+    req.onsuccess = function(){ resolve(req.result); };
+    req.onerror = function(){ reject(req.error); };
+  });
+  return albumDbPromise;
+}
+function albumTx(mode, fn){
+  return albumDb().then(function(db){
+    return new Promise(function(resolve, reject){
+      var tx = db.transaction("videos", mode);
+      var store = tx.objectStore("videos");
+      var req = fn(store);
+      tx.oncomplete = function(){ resolve(req ? req.result : undefined); };
+      tx.onerror = function(){ reject(tx.error); };
+      tx.onabort = function(){ reject(tx.error || new Error("aborted")); };
+    });
+  });
+}
+function albumAdd(rec){
+  if (navigator.storage && navigator.storage.persist)
+    navigator.storage.persist().catch(function(){});
+  return albumTx("readwrite", function(store){ return store.put(rec); });
+}
+function albumAll(){
+  return albumTx("readonly", function(store){ return store.getAll(); })
+    .then(function(list){
+      return (list || []).sort(function(a, b){ return b.createdAt - a.createdAt; });
+    });
+}
+function albumDelete(id){
+  return albumTx("readwrite", function(store){ return store.delete(id); });
+}
+function albumClearAll(){
+  return albumTx("readwrite", function(store){ return store.clear(); });
+}
+function refreshAlbumBtn(){
+  albumAll().then(function(list){
+    var btn = $("albumBtn");
+    if (list.length && list[0].thumb)
+      btn.innerHTML = '<img alt="相簿" src="' + list[0].thumb + '">';
+    else if (list.length)
+      btn.textContent = "相簿";
+    else
+      btn.textContent = "相簿";
+  }).catch(function(){});
+}
+function renderAlbum(){
+  var grid = $("albumGrid");
+  grid.innerHTML = '<div class="album-empty">讀取中…</div>';
+  albumAll().then(function(list){
+    var total = list.reduce(function(sum, r){ return sum + (r.size || 0); }, 0);
+    $("albumUsage").textContent = list.length
+      ? "共 " + list.length + " 支 · 佔用 " + fmtSize(total) +
+        "。影片存在這個瀏覽器裡，下載後才會進手機相簿；清除瀏覽器資料會一併刪掉。"
+      : "影片會存在這個瀏覽器裡，下載後才會進手機相簿。";
+    $("albumClear").disabled = !list.length;
+    if (!list.length) {
+      grid.innerHTML = '<div class="album-empty">還沒有影片<br>回相機錄第一支吧</div>';
+      return;
+    }
+    grid.innerHTML = "";
+    list.forEach(function(rec){
+      var item = document.createElement("button");
+      item.className = "album-item";
+      item.setAttribute("aria-label", fmtWhen(rec.createdAt) + " 的影片");
+      item.innerHTML =
+        (rec.thumb ? '<img alt="" src="' + rec.thumb + '">' : "<video muted playsinline></video>") +
+        '<span class="when">' + fmtWhen(rec.createdAt) + "</span>" +
+        '<span class="dur">' + fmtClock(rec.durationSec || 0) + "</span>";
+      item.onclick = function(){
+        if (modalVideoUrl) URL.revokeObjectURL(modalVideoUrl);
+        modalVideoUrl = URL.createObjectURL(rec.blob);
+        showVideoModal("影片", rec, modalVideoUrl);
+      };
+      grid.appendChild(item);
+    });
+  }).catch(function(){
+    $("albumUsage").textContent = "";
+    $("albumClear").disabled = true;
+    grid.innerHTML = '<div class="album-empty">相簿讀不起來<br>可能是瀏覽器不支援或空間不足</div>';
+  });
+}
+$("albumBtn").onclick = function(){
+  if (recorder && recorder.state === "recording") { toast("錄影中不能開相簿"); return; }
+  showView("album");
+  renderAlbum();
+};
+$("albumBack").onclick = function(){ showView("camera"); refreshAlbumBtn(); };
+$("albumClear").onclick = function(){
+  showModal("清空相簿？", "相簿裡所有影片都會刪掉，找不回來。還沒下載的請先下載。", [
+    { label:"全部刪除", cls:"btn-danger", fn:function(){
+        albumClearAll().then(function(){
+          toast("相簿已清空");
+          refreshAlbumBtn();
+          renderAlbum();
+        }).catch(function(){ toast("清空失敗，再試一次"); });
+      } },
+    { label:"取消" }
+  ]);
+};
+refreshAlbumBtn();
 
 /* ---------- 提詞浮窗 ---------- */
 var normScript = "", charSpans = [], followPos = 0;
@@ -1274,50 +1503,76 @@ function matchHeard(transcript){
 /* ---------- 離線跟讀（sherpa-onnx WASM，吃錄影同一條音訊軌） ---------- */
 var asrMode = "offline"; /* offline | webkit（模型載入失敗備援） */
 var asrState = "idle";   /* idle | loading | ready | failed */
-var asrRecognizer = null, asrStream = null, asrFinalText = "";
+var asrWorker = null, asrInFlight = 0;
 var asrCtx = null, asrSource = null, asrNode = null, asrPending = [];
-function loadScript(src){
-  return new Promise(function(resolve, reject){
-    var el = document.createElement("script");
-    el.src = src; el.onload = resolve; el.onerror = reject;
-    document.head.appendChild(el);
-  });
-}
+var asrLoadPromise = null;
+/* 辨識在 Web Worker 跑（asr-worker.js），不跟錄影 canvas 合成搶主執行緒，
+   避免錄影忙時跟讀空窗好幾秒。主執行緒只送 PCM、收文字做對齊顯示。 */
 function loadOfflineAsr(){
   if (asrState === "ready") return Promise.resolve(true);
   if (asrState === "loading") return asrLoadPromise;
   asrState = "loading";
   heardStatus("辨識引擎下載中…第一次約 35MB，建議用 Wi-Fi");
-  asrLoadPromise = loadScript("asr/sherpa-onnx-asr.js").then(function(){
-    return new Promise(function(resolve, reject){
-      var timer = setTimeout(function(){ reject(new Error("timeout")); }, 180000);
-      window.Module = {
-        locateFile: function(path){ return "asr/" + path; },
-        setStatus: function(status){
-          var m = String(status).match(/Downloading data\.\.\. \((\d+)\/(\d+)\)/);
-          if (m) {
-            var pct = Math.floor(Number(m[1]) * 100 / Math.max(1, Number(m[2])));
-            heardStatus("辨識引擎下載中… " + pct + "%（第一次約 35MB）");
-          }
-        },
-        onRuntimeInitialized: function(){
-          clearTimeout(timer);
-          try {
-            asrRecognizer = createOnlineRecognizer(window.Module);
-            asrState = "ready";
-            resolve(true);
-          } catch(e) { reject(e); }
+  asrLoadPromise = new Promise(function(resolve){
+    var settled = false;
+    function fail(){
+      if (settled) return;
+      settled = true;
+      asrState = "failed";
+      if (asrWorker) { try { asrWorker.terminate(); } catch(e){} asrWorker = null; }
+      resolve(false);
+    }
+    var timer = setTimeout(fail, 180000);
+    try {
+      asrWorker = new Worker("asr-worker.js");
+    } catch(e) { clearTimeout(timer); fail(); return; }
+    asrWorker.onerror = function(){
+      clearTimeout(timer);
+      if (!settled) fail();
+      else if (followOn && asrMode === "offline") {
+        /* 引擎中途掛掉：退線上辨識備援 */
+        asrState = "failed"; asrMode = "webkit";
+        detachOfflineAudio();
+        heardStatus("離線引擎中斷，改用線上辨識（錄影時可能聽不到）");
+        startRecog();
+      }
+    };
+    asrWorker.onmessage = function(e){
+      var msg = e.data || {};
+      if (msg.type === "progress") {
+        if (!settled) heardStatus("辨識引擎下載中… " + msg.pct + "%（第一次約 35MB）");
+      } else if (msg.type === "ready") {
+        clearTimeout(timer);
+        if (!settled) { settled = true; asrState = "ready"; resolve(true); }
+      } else if (msg.type === "error") {
+        clearTimeout(timer);
+        fail();
+      } else if (msg.type === "ack") {
+        if (asrInFlight > 0) asrInFlight--;
+      } else if (msg.type === "result") {
+        if (!followOn || asrMode !== "offline") return;
+        var text = msg.text || "";
+        /* 與 App 一致：只用目前這一段，不累積前面的段落 */
+        if (normalize(text)) {
+          heardAnything = true;
+          var shown = text.slice(-24);
+          heardStatus("聽到：" + (settings.lang === "hans" ? toHans(shown) : toHant(shown)));
         }
-      };
-      loadScript("asr/sherpa-onnx-wasm-main-asr.js").catch(reject);
-    });
-  }).then(function(){ return true; }).catch(function(){
-    asrState = "failed";
-    return false;
+        matchHeard(text);
+        if (msg.endpoint) {
+          heardStatus("聆聽中…開始念吧（聽到的字會顯示在這裡）");
+        }
+      }
+    };
+    asrWorker.postMessage({ type:"init" });
   });
   return asrLoadPromise;
 }
-var asrLoadPromise = null;
+function resetOfflineAsr(){
+  if (asrWorker && asrState === "ready") {
+    try { asrWorker.postMessage({ type:"reset" }); } catch(e){}
+  }
+}
 function downsampleTo16k(input, rate){
   if (rate === 16000) return input;
   var ratio = rate / 16000;
@@ -1332,32 +1587,22 @@ function downsampleTo16k(input, rate){
   return out;
 }
 function feedOfflinePcm(samples, rate){
-  if (!followOn || asrState !== "ready" || !asrStream) return;
+  if (!followOn || asrState !== "ready" || !asrWorker) return;
   var pcm = downsampleTo16k(samples, rate);
   asrPending.push(pcm);
   var total = 0;
   asrPending.forEach(function(c){ total += c.length; });
-  if (total < 1600) return; /* 累積約 0.1 秒再餵 */
+  if (total < 1600) return; /* 累積約 0.1 秒再送 */
   var merged = new Float32Array(total), off = 0;
   asrPending.forEach(function(c){ merged.set(c, off); off += c.length; });
   asrPending = [];
+  /* Worker 消化跟不上時丟棄新音訊，避免排隊越積越長、跟讀越來越慢半拍
+     （上限約 3 秒緩衝；正常解碼比即時快，不會觸發） */
+  if (asrInFlight > 30) return;
+  asrInFlight++;
   try {
-    asrStream.acceptWaveform(16000, merged);
-    while (asrRecognizer.isReady(asrStream)) asrRecognizer.decode(asrStream);
-    var text = asrRecognizer.getResult(asrStream).text || "";
-    /* 與 App 一致：只用目前這一段，不累積前面的段落 */
-    if (normalize(text)) {
-      heardAnything = true;
-      var shown = text.slice(-24);
-      heardStatus("聽到：" + (settings.lang === "hans" ? toHans(shown) : toHant(shown)));
-    }
-    matchHeard(text);
-    if (asrRecognizer.isEndpoint(asrStream)) {
-      asrFinalText = "";
-      asrRecognizer.reset(asrStream);
-      heardStatus("聆聽中…開始念吧（聽到的字會顯示在這裡）");
-    }
-  } catch(e) { /* 單次解碼失敗不中斷跟讀 */ }
+    asrWorker.postMessage({ type:"pcm", buffer: merged.buffer }, [merged.buffer]);
+  } catch(e) { asrInFlight--; }
 }
 function detachOfflineAudio(){
   if (asrNode) { try { asrNode.disconnect(); } catch(e){} asrNode = null; }
@@ -1368,7 +1613,6 @@ function attachOfflineAudio(){
   if (!followOn || asrMode !== "offline" || asrState !== "ready") return;
   if (!camStream || !camStream.getAudioTracks().length) return;
   detachOfflineAudio();
-  if (!asrStream) asrStream = asrRecognizer.createStream();
   var AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   if (!asrCtx) asrCtx = new AC();
@@ -1401,13 +1645,12 @@ function attachScriptProcessor(rate){
 function startFollow(){
   if (followOn) return;
   followOn = true; finalHeard = ""; heardAnything = false;
-  asrFinalText = "";
   heardStatus("聆聽中…開始念吧（聽到的字會顯示在這裡）");
   if (asrMode === "webkit") { startRecog(); return; }
   loadOfflineAsr().then(function(ok){
     if (!followOn) return;
     if (ok) {
-      asrStream = asrRecognizer.createStream();
+      resetOfflineAsr();
       heardStatus("聆聽中…開始念吧（聽到的字會顯示在這裡）");
       attachOfflineAudio();
     } else {
@@ -1536,13 +1779,14 @@ function stopFollow(){
   if (recogRestartTimer) { clearTimeout(recogRestartTimer); recogRestartTimer = null; }
   if (recog) { try { recog.onend = null; recog.onerror = null; recog.stop(); } catch(e){} recog = null; }
   detachOfflineAudio();
+  resetOfflineAsr();
   setCamAudioEnabled(true);
 }
 $("followBtn").onclick = function(){
-  followPos = 0; finalHeard = ""; asrFinalText = ""; heardAnything = false;
+  followPos = 0; finalHeard = ""; heardAnything = false;
   $("prompterText").scrollTop = 0;
   paintFollow();
-  if (asrRecognizer && asrStream) { try { asrRecognizer.reset(asrStream); } catch(e){} }
+  resetOfflineAsr();
   if (!fixedOn && !followOn) startFollow();
   heardStatus("回到起點，開始念吧");
 };
