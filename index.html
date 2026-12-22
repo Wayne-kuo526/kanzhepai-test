@@ -151,7 +151,9 @@
   .cam-top .switch.on::after{ left:21px; }
   .res-btn{ color:#fff; font-size:15px; font-weight:600; padding:8px 2px; white-space:nowrap; }
   .res-btn.first{ margin-left:auto; }
-  .fs-btn{ color:#fff; font-size:19px; font-weight:700; padding:6px 4px; white-space:nowrap; line-height:1; }
+  .fs-btn{ color:#fff; padding:6px 4px; white-space:nowrap; line-height:0;
+    display:inline-flex; align-items:center; }
+  .fs-btn svg{ display:block; }
   .install-btn{ position:fixed; left:18px; bottom:calc(24px + var(--bottom-pad)); z-index:15;
     width:76px; height:76px; padding:8px 6px; border-radius:18px;
     background:var(--accent); color:var(--accent-ink); font-size:14px; font-weight:800;
@@ -187,7 +189,8 @@
   @keyframes blink{ 50%{ opacity:.25; } }
   .precheck{ position:absolute; left:14px; right:14px; bottom:62px; background:rgba(0,0,0,.6);
     color:#fff; border-radius:999px; padding:10px 18px; font-size:14.5px; text-align:center;
-    pointer-events:none; }
+    pointer-events:none; opacity:1; transition:opacity .8s ease; }
+  .precheck.hide{ opacity:0; }
   /* 提詞浮窗 */
   .prompter{ position:absolute; left:12px; right:12px; top:calc(8px + env(safe-area-inset-top,0px)); max-height:62%;
     display:none; flex-direction:column; background:rgba(0,0,0,.58); border-radius:18px;
@@ -408,7 +411,7 @@
     <span class="cam-ctl">提詞 <button class="switch on" id="promptSwitch" aria-label="提詞開關"></button></span>
     <button class="res-btn first" id="resBtn" aria-label="切換畫質">1080</button>
     <button class="res-btn" id="fpsBtn" aria-label="切換幀率">流暢</button>
-    <button class="fs-btn" id="fsBtn" aria-label="全螢幕">⛶</button>
+    <button class="fs-btn" id="fsBtn" aria-label="全螢幕"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   </div>
   <div class="cam-bottom">
     <button class="album-btn" id="albumBtn">相簿</button>
@@ -900,19 +903,36 @@ function startStream(){
     }
   });
 }
+var precheckTimer = null;
+function showPrecheck(){
+  var el = $("precheck");
+  clearTimeout(precheckTimer);
+  el.style.display = "";
+  el.classList.remove("hide");
+  void el.offsetWidth; /* 重新進相機頁時確保淡出動畫從頭跑 */
+  precheckTimer = setTimeout(function(){
+    el.classList.add("hide");
+    precheckTimer = setTimeout(function(){ el.style.display = "none"; }, 850);
+  }, 5000);
+}
+function hidePrecheck(){
+  clearTimeout(precheckTimer);
+  $("precheck").style.display = "none";
+}
 function openCamera(script){
   camScript = script;
   showView("camera");
   syncResIdx();
   $("promptSwitch").classList.add("on");
   $("prompter").classList.add("on");
-  $("precheck").style.display = "";
+  showPrecheck();
   buildPrompter(script ? script.body : "");
   applyPrompterSize();
   startStream();
   startFollow(); /* 跟讀預設開啟 */
 }
 function leaveCamera(){
+  hidePrecheck();
   stopFollow();
   stopFixed();
   stopStream();
@@ -957,7 +977,7 @@ function syncFsBtn(){
   var supported = !!(document.documentElement.requestFullscreen ||
                      document.documentElement.webkitRequestFullscreen);
   b.style.display = supported ? "" : "none";
-  b.textContent = fsElement() ? "🗗" : "⛶";
+  b.innerHTML = fsElement() ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>' : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
   b.setAttribute("aria-label", fsElement() ? "退出全螢幕" : "全螢幕");
 }
 $("fsBtn").onclick = function(){
@@ -1091,7 +1111,7 @@ $("recBtn").onclick = function(){
   recStart = Date.now();
   $("recBtn").classList.add("recording");
   $("recBadge").classList.add("on");
-  $("precheck").style.display = "none";
+  hidePrecheck();
   $("recTime").textContent = "00:00";
   recTimer = setInterval(function(){
     $("recTime").textContent = fmtClock(Math.floor((Date.now()-recStart)/1000));
