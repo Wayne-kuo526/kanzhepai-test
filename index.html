@@ -179,8 +179,10 @@
   .prompter.on{ display:flex; }
   .prompter-bar{ flex:none; display:flex; align-items:center; gap:6px; padding:8px 10px 4px;
     cursor:grab; touch-action:none; }
-  .prompter-bar .grip{ flex:1; text-align:center; color:rgba(255,255,255,.55);
-    font-size:12.5px; letter-spacing:.08em; padding:6px 0; white-space:nowrap; }
+  /* 拖曳提示靠左，A−／A＋／跟讀三顆按鈕靠右對齊（同 App 版） */
+  .prompter-bar .grip{ flex:1; min-width:0; text-align:left; color:rgba(255,255,255,.55);
+    font-size:12.5px; letter-spacing:.08em; padding:6px 0 6px 6px; white-space:nowrap;
+    overflow:hidden; text-overflow:ellipsis; }
   .p-btn{ color:#fff; font-size:14px; font-weight:700; padding:7px 9px; white-space:nowrap; border-radius:999px;
     background:rgba(255,255,255,.16); min-height:36px; }
   .p-btn.on{ background:var(--accent); color:#1c1c1e; }
@@ -334,16 +336,16 @@
       <div class="rec-badge" id="recBadge"><i></i><span id="recTime">00:00</span></div>
       <div class="prompter on" id="prompter">
         <div class="prompter-bar" id="prompterBar">
+          <span class="grip">⠿ 上下左右拖</span>
           <button class="p-btn" id="fontDown">A−</button>
           <button class="p-btn" id="fontUp">A＋</button>
-          <span class="grip">⠿ 上下左右拖</span>
           <button class="p-btn" id="followBtn" aria-pressed="false">跟讀 🎙</button>
         </div>
         <div class="speed-row">
-          <button class="p-btn" id="fixedBtn">定速 ▶</button>
-          <button class="p-btn" id="speedDown" aria-label="定速變慢">慢－</button>
+          <button class="p-btn" id="fixedBtn">捲軸 ▶</button>
+          <button class="p-btn" id="speedDown" aria-label="捲軸變慢">慢－</button>
           <span class="speed-val" id="speedVal">3.5 字/秒</span>
-          <button class="p-btn" id="speedUp" aria-label="定速變快">快＋</button>
+          <button class="p-btn" id="speedUp" aria-label="捲軸變快">快＋</button>
         </div>
         <div class="prompter-text" id="prompterText"></div>
         <div class="heard" id="heardText"></div>
@@ -1313,8 +1315,8 @@ function startRecog(){
         scheduleRecogRestart(300);
       } else {
         stopFollow();
-        heardStatus("這支手機不支援中文語音辨識，跟讀沒辦法用，可以改用定速");
-        toast("這支手機不支援中文辨識，改用定速吧");
+        heardStatus("這支手機不支援中文語音辨識，跟讀沒辦法用，可以改用捲軸");
+        toast("這支手機不支援中文辨識，改用捲軸吧");
       }
     } else if (err === "audio-capture") {
       audioErrCount++;
@@ -1359,7 +1361,7 @@ $("followBtn").onclick = function(){
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
     showModal("這個瀏覽器不支援語音跟讀",
-      "提詞稿還是可以看，用手指上下滑，或用定速推進。想用跟讀，請用手機的 Chrome 開這個連結。",
+      "提詞稿還是可以看，用手指上下滑，或用捲軸推進。想用跟讀，請用手機的 Chrome 開這個連結。",
       [{ label:"知道了", cls:"btn-dark" }]);
     return;
   }
@@ -1375,13 +1377,13 @@ document.addEventListener("visibilitychange", function(){
   if (!document.hidden && followOn) restartRecogSoon(300);
 });
 
-/* ---------- 定速推進（與跟讀二選一） ---------- */
+/* ---------- 捲軸推進（與跟讀二選一） ---------- */
 var fixedOn = false, fixedTimer = null, fixedAcc = 0, fixedLast = 0;
 function stopFixed(){
   fixedOn = false;
   if (fixedTimer) { clearInterval(fixedTimer); fixedTimer = null; }
   var btn = $("fixedBtn");
-  if (btn) { btn.classList.remove("on"); btn.textContent = "定速 ▶"; }
+  if (btn) { btn.classList.remove("on"); btn.textContent = "捲軸 ▶"; }
 }
 function startFixed(){
   stopFollow();
@@ -1389,8 +1391,8 @@ function startFixed(){
   if (followPos >= normScript.length) { followPos = 0; paintFollow(); }
   fixedOn = true; fixedAcc = 0; fixedLast = Date.now();
   var btn = $("fixedBtn");
-  btn.classList.add("on"); btn.textContent = "定速 ⏸";
-  $("heardText").textContent = "定速中 · " + settings.speed + " 字/秒";
+  btn.classList.add("on"); btn.textContent = "捲軸 ⏸";
+  $("heardText").textContent = "捲軸中 · " + settings.speed + " 字/秒";
   fixedTimer = setInterval(function(){
     var now = Date.now();
     fixedAcc += settings.speed * (now - fixedLast) / 1000;
@@ -1402,7 +1404,7 @@ function startFixed(){
     if (advanced) paintFollow();
     if (followPos >= normScript.length) {
       stopFixed();
-      $("heardText").textContent = "定速唸完了，再按一次從頭開始";
+      $("heardText").textContent = "捲軸唸完了，再按一次從頭開始";
     }
   }, 100);
 }
@@ -1414,7 +1416,7 @@ function adjustSpeed(delta){
   settings.speed = Math.min(10, Math.max(1,
     Math.round((settings.speed + delta) * 10) / 10));
   saveSettings(); applySettings();
-  if (fixedOn) $("heardText").textContent = "定速中 · " + settings.speed + " 字/秒";
+  if (fixedOn) $("heardText").textContent = "捲軸中 · " + settings.speed + " 字/秒";
 }
 $("speedDown").onclick = function(){ adjustSpeed(-0.5); };
 $("speedUp").onclick = function(){ adjustSpeed(0.5); };
