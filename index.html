@@ -1200,39 +1200,74 @@ function setCamAudioEnabled(on){
 function setFollowBtn(){} /* 跟讀預設開啟，按鈕改「重頭」 */
 function heardStatus(msg){ $("heardText").textContent = msg; }
 
-/* 對齊：拿聽到的尾段跟稿子比對，只往前推進、不倒退；
-   重複句優先取離目前位置最近的那個，不要跳到後面相同的句子。
-   短尾段門檻拉高（2 字要全對、3–4 字至少 75%），長尾段照設定靈敏度。 */
+/* 對齊：與 Android App OverlayService.align() 一致。
+   只拿目前這一段辨識文字的尾段比對，分段後不累積；
+   先預期前綴完全對上，再完全比對（-60～+80，取最近），
+   最後模糊比對（-30～+80，門檻照 settings.sens）。
+   單次最多往前推進 40 字，避免聽錯一次跳很多行。 */
+function advanceFollow(newPos){
+  if (newPos > followPos + 40) newPos = followPos + 40;
+  newPos = Math.max(0, Math.min(newPos, normScript.length));
+  if (newPos !== followPos) { followPos = newPos; paintFollow(); }
+}
 function matchHeard(transcript){
-  var heard = normalize(transcript);
-  if (heard.length < 2 || !normScript) return;
-  var threshold = Number(settings.sens) / 100;
-  var best = null;
-  [18, 14, 11, 8, 6, 4, 3, 2].forEach(function(len){
-    if (heard.length < len) return;
-    var tail = heard.slice(-len);
-    var minRatio = len <= 2 ? 1
-      : len <= 4 ? Math.max(threshold, 0.75)
-      : len <= 6 ? Math.max(threshold, 0.66)
-      : threshold;
-    /* 尾段越短，往前搜尋的範圍越小，避免短句誤跳到很後面 */
-    var windowSize = len >= 8 ? 180 : len >= 5 ? 90 : 45;
-    var from = Math.max(0, followPos - 4);
-    var to = Math.min(normScript.length - len, followPos + windowSize);
-    for (var start = from; start <= to; start++) {
-      var hits = 0;
-      for (var i = 0; i < len; i++)
-        if (tail[i] === normScript[start + i]) hits++;
-      var ratio = hits / len;
-      if (ratio < minRatio) continue;
-      var end = start + len;
-      if (end <= followPos) continue;
-      var dist = Math.max(0, start - followPos);
-      var score = ratio * 100 - dist * 0.12 - (18 - len) * 0.4;
-      if (!best || score > best.score) best = { score:score, end:end };
+  var rec = normalize(transcript);
+  if (rec.length < 2 || !normScript) return;
+  /* 預期前綴：辨識尾段正好是接下來要念的 2 字以上，直接推進 */
+  for (var len = Math.min(12, rec.length); len >= 2; len--) {
+    if (followPos + len <= normScript.length
+        && rec.slice(-len) === normScript.slice(followPos, followPos + len)) {
+      advanceFollow(followPos + len);
+      return;
     }
-  });
-  if (best) { followPos = Math.min(best.end, normScript.length); paintFollow(); }
+  }
+  if (rec.length < 3) return;
+  /* 完全比對：範圍 followPos-60 到 followPos+80，
+     重複句取結束位置離目前進度最近者，同距優先往前 */
+  var maxLen = Math.min(18, rec.length);
+  for (var len2 = maxLen; len2 >= 3; len2--) {
+    var tail = rec.slice(-len2);
+    var from = Math.max(0, followPos - 60);
+    var bestIdx = -1, bestDist = Infinity;
+    for (var idx = normScript.indexOf(tail, from);
+         idx >= 0 && idx <= followPos + 80;
+         idx = normScript.indexOf(tail, idx + 1)) {
+      var dist = Math.abs(idx + len2 - followPos);
+      if (dist < bestDist
+          || (dist === bestDist && bestIdx >= 0
+              && idx + len2 >= followPos && bestIdx + len2 < followPos)) {
+        bestDist = dist;
+        bestIdx = idx;
+      }
+    }
+    if (bestIdx >= 0) { advanceFollow(bestIdx + len2); return; }
+  }
+  /* 模糊比對：百分比門檻照設定（嚴格 70 / 標準 60 / 寬鬆 50） */
+  var pct = Number(settings.sens) || 60;
+  for (var len3 = Math.min(10, rec.length); len3 >= 4; len3--) {
+    var tail3 = rec.slice(-len3);
+    var need = Math.max(3, Math.ceil(len3 * pct / 100));
+    var lo = Math.max(0, followPos - 30);
+    var hi = Math.min(normScript.length - len3, followPos + 80);
+    var bestIdx3 = -1, bestMatches = 0, bestDist3 = Infinity;
+    for (var i = lo; i <= hi; i++) {
+      var matches = 0;
+      for (var k = 0; k < len3; k++)
+        if (normScript[i + k] === tail3[k]) matches++;
+      /* 尾段至少要有一個字對上，避免整句錯位還亂跳 */
+      var tailHit = normScript[i + len3 - 1] === tail3[len3 - 1]
+          || normScript[i + len3 - 2] === tail3[len3 - 2];
+      if (!tailHit) continue;
+      var dist3 = Math.abs(i + len3 - followPos);
+      if (matches > bestMatches || (matches === bestMatches && dist3 < bestDist3)) {
+        bestMatches = matches; bestIdx3 = i; bestDist3 = dist3;
+      }
+    }
+    if (bestIdx3 >= 0 && bestMatches >= need) {
+      advanceFollow(bestIdx3 + len3);
+      return;
+    }
+  }
 }
 
 
@@ -1310,16 +1345,17 @@ function feedOfflinePcm(samples, rate){
     asrStream.acceptWaveform(16000, merged);
     while (asrRecognizer.isReady(asrStream)) asrRecognizer.decode(asrStream);
     var text = asrRecognizer.getResult(asrStream).text || "";
-    var all = asrFinalText + text;
-    if (normalize(all)) {
+    /* 與 App 一致：只用目前這一段，不累積前面的段落 */
+    if (normalize(text)) {
       heardAnything = true;
-      var shown = all.slice(-24);
+      var shown = text.slice(-24);
       heardStatus("聽到：" + (settings.lang === "hans" ? toHans(shown) : toHant(shown)));
     }
-    matchHeard(all);
+    matchHeard(text);
     if (asrRecognizer.isEndpoint(asrStream)) {
-      asrFinalText = all;
+      asrFinalText = "";
       asrRecognizer.reset(asrStream);
+      heardStatus("聆聽中…開始念吧（聽到的字會顯示在這裡）");
     }
   } catch(e) { /* 單次解碼失敗不中斷跟讀 */ }
 }
