@@ -1169,8 +1169,7 @@ function onRecordingStopped(){
               ext: lastVideoExt, type: type };
   albumAdd(rec).then(function(){
     refreshAlbumBtn();
-    toast("錄好了，已存進相簿");
-    showVideoModal("錄好了 · 已存進相簿", rec, lastVideoUrl);
+    toast("錄好了，已存進相簿"); // 下載/刪除由使用者自己點相簿操作，不自動跳彈窗
   }).catch(function(err){
     refreshAlbumBtn();
     var quota = err && (err.name === "QuotaExceededError" ||
