@@ -478,12 +478,34 @@ function toast(msg){
   toastTimer = setTimeout(function(){ t.classList.remove("on"); }, 2600);
 }
 
+/* ---------- 安卓系統返回鍵攔截 ----------
+   只在離開稿件庫首頁（進編輯/設定/相機/相簿或開彈窗）時埋一個 history 攔截點；
+   首頁不埋，系統返回直接離開（PWA standalone 同樣生效）。
+   返回分層：全螢幕→彈窗→相簿→相機→編輯（有改動跳儲存彈窗）→設定→批量→首頁離開。 */
+var trapArmed = false, handlingPop = false, suppressPop = false;
+function armTrap(){
+  if (trapArmed) return;
+  try { history.pushState({ kanzhepaiTrap: 1 }, ""); trapArmed = true; } catch(e){}
+}
+function consumeTrap(){ /* 用畫面按鈕回首頁/關彈窗時，靜默吃掉攔截點，下一次系統返回才能真的離開 */
+  if (!trapArmed || handlingPop) return;
+  trapArmed = false; suppressPop = true;
+  try { history.back(); } catch(e){ suppressPop = false; }
+}
+function currentView(){
+  var names = ["library","editor","settings","camera","album"];
+  for (var i = 0; i < names.length; i++)
+    if ($("view-" + names[i]).classList.contains("active")) return names[i];
+  return "library";
+}
+
 /* ---------- 彈窗 ---------- */
 var modalMask = $("modalMask"), modalBox = $("modalBox");
 var modalVideoUrl = null;
 function closeModal(){
   modalMask.classList.remove("on"); modalBox.innerHTML = "";
   if (modalVideoUrl) { URL.revokeObjectURL(modalVideoUrl); modalVideoUrl = null; }
+  if (currentView() === "library") consumeTrap();
 }
 modalMask.addEventListener("click", function(e){ if (e.target === modalMask) closeModal(); });
 function showModal(title, text, buttons){
@@ -498,6 +520,7 @@ function showModal(title, text, buttons){
     wrap.appendChild(btn);
   });
   modalMask.classList.add("on");
+  armTrap();
 }
 
 /* ---------- 畫面切換 ---------- */
@@ -505,6 +528,7 @@ function showView(name){
   ["library","editor","settings","camera","album"].forEach(function(v){
     $("view-" + v).classList.toggle("active", v === name);
   });
+  if (name === "library") consumeTrap(); else armTrap();
 }
 
 /* ---------- 稿件庫 ---------- */
@@ -931,13 +955,14 @@ function openCamera(script){
   startStream();
   startFollow(); /* 跟讀預設開啟 */
 }
-function leaveCamera(){
+function leaveCamera(dest){
   exitFullscreenIfAny(); /* 返回離開相機頁時自動退全螢幕 */
   hidePrecheck();
   stopFollow();
   stopFixed();
   stopStream();
-  showView("editor");
+  showView(dest === "library" ? "library" : "editor");
+  if (dest === "library") renderLibrary();
 }
 $("openCameraBtn").onclick = function(){
   var s = saveCurrent(true);
@@ -980,7 +1005,33 @@ function exitFullscreenIfAny(){
     if (r && r.catch) r.catch(function(){});
   } catch(e){}
 }
-window.addEventListener("popstate", exitFullscreenIfAny); /* 系統返回鍵/手勢也退全螢幕 */
+window.addEventListener("popstate", function(){
+  if (suppressPop) { suppressPop = false; return; } /* 程式自己吃攔截點，不處理 */
+  trapArmed = false;
+  handlingPop = true;
+  try {
+    if (fsElement()) {
+      exitFullscreenIfAny(); /* 全螢幕是最上層：先退全螢幕，留在相機頁 */
+    } else if (modalMask.classList.contains("on")) {
+      closeModal(); /* 彈窗先關（等同取消，不儲存/不刪除） */
+    } else if (currentView() === "album") {
+      showView("camera"); refreshAlbumBtn();
+    } else if (currentView() === "camera") {
+      if (recorder && recorder.state === "recording") $("camBack").click(); /* 錄影中跳停止確認 */
+      else leaveCamera("library");
+    } else if (currentView() === "editor") {
+      $("editorBack").click(); /* 有改動跳「是否儲存」彈窗，沒改動回稿件庫 */
+    } else if (currentView() === "settings") {
+      showView("library"); renderLibrary();
+    } else if (batchMode) {
+      exitBatch();
+    }
+    /* 稿件庫首頁：不做事，攔截點已消耗，下一次系統返回直接離開 */
+  } finally {
+    handlingPop = false;
+    if (modalMask.classList.contains("on") || currentView() !== "library") armTrap();
+  }
+});
 function syncFsBtn(){
   var b = $("fsBtn");
   var supported = !!(document.documentElement.requestFullscreen ||
@@ -1217,6 +1268,7 @@ function showVideoModal(title, rec, url){
   var del = modalBox.querySelector("#videoDelete");
   if (del) del.onclick = function(){ confirmDeleteVideo(rec); };
   modalMask.classList.add("on");
+  armTrap();
 }
 function confirmDeleteVideo(rec){
   showModal("刪除這支影片？", fmtWhen(rec.createdAt) + " 錄的，刪掉就找不回來了。", [
