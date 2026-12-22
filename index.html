@@ -148,7 +148,8 @@
     width:min(100%, calc((100vh - 200px) * 9 / 16));
     width:min(100cqw, calc(100cqh * 9 / 16));
     background:#111; overflow:hidden; }
-  .stage video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  /* cover 只負責填滿 9:16 舞台置中顯示，不加任何 transform 放大；視角由取流規格決定 */
+  .stage video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center; }
   .stage video.mirror{ transform:scaleX(-1); }
   .grid-lines{ position:absolute; inset:0; pointer-events:none; display:none; }
   .grid-lines.on{ display:block; }
@@ -712,11 +713,16 @@ function normalize(s){
 }
 
 /* ---------- 相機 ---------- */
+/* 取流規格用感光元件原生方向的橫式長邊規格（1920x1080 / 1280x720）：
+   感光元件是橫的，若硬要直式 1080x1920，瀏覽器會裁切放大湊比例，
+   前鏡頭看起來就像開了約兩倍鏡。手機直拿時瀏覽器會把畫面轉成直式；
+   錄影存檔再用 canvas 以 cover 置中裁到 outW x outH（9:16），
+   不管實際拿到的 track 是橫是直，成片都跟預覽看到的一致。 */
 var RES_MODES = [
-  { label:"1080 · 流暢", w:1080, h:1920, fps:60 },
-  { label:"1080 · 30",   w:1080, h:1920, fps:30 },
-  { label:"720 · 流暢",  w:720,  h:1280, fps:60 },
-  { label:"720 · 30",    w:720,  h:1280, fps:30 }
+  { label:"1080 · 流暢", w:1920, h:1080, outW:1080, outH:1920, fps:60 },
+  { label:"1080 · 30",   w:1920, h:1080, outW:1080, outH:1920, fps:30 },
+  { label:"720 · 流暢",  w:1280, h:720,  outW:720,  outH:1280, fps:60 },
+  { label:"720 · 30",    w:1280, h:720,  outW:720,  outH:1280, fps:30 }
 ];
 var camStream = null, facing = "user", resIdx = 0, camScript = null;
 var recorder = null, recChunks = [], recStart = 0, recTimer = null;
@@ -729,6 +735,27 @@ function camError(msg){
 function stopStream(){
   if (camStream) { camStream.getTracks().forEach(function(t){ t.stop(); }); camStream = null; }
   $("camVideo").srcObject = null;
+}
+/* 有些手機瀏覽器開鏡頭會帶著上次的數位變焦，開流後拉回 1x，視角接近原廠相機 */
+function resetZoomTo1x(stream){
+  try {
+    var track = stream.getVideoTracks()[0];
+    if (!track || !track.getCapabilities || !track.applyConstraints) return;
+    var caps = track.getCapabilities();
+    if (!caps || !caps.zoom) return;
+    var cur = track.getSettings ? track.getSettings().zoom : null;
+    if (cur != null && cur <= 1) return;
+    var target = Math.max(caps.zoom.min || 1, Math.min(1, caps.zoom.max || 1));
+    track.applyConstraints({ advanced:[{ zoom:target }] }).catch(function(){});
+  } catch(e){}
+}
+function attachStream(stream){
+  camStream = stream;
+  var v = $("camVideo");
+  v.srcObject = stream;
+  v.classList.toggle("mirror", facing === "user");
+  v.play().catch(function(){});
+  resetZoomTo1x(stream);
 }
 function startStream(){
   $("camMsg").classList.remove("on");
@@ -743,22 +770,23 @@ function startStream(){
              frameRate:{ideal:m.fps} },
     audio: { echoCancellation:true, noiseSuppression:true }
   };
-  navigator.mediaDevices.getUserMedia(constraints).then(function(stream){
-    camStream = stream;
-    var v = $("camVideo");
-    v.srcObject = stream;
-    v.classList.toggle("mirror", facing === "user");
-    v.play().catch(function(){});
-  }).catch(function(err){
+  navigator.mediaDevices.getUserMedia(constraints).then(attachStream).catch(function(err){
     if (err && (err.name === "OverconstrainedError" || err.name === "NotFoundError")) {
-      navigator.mediaDevices.getUserMedia({ video:{ facingMode:facing }, audio:true })
+      /* 退一步：保留橫式長邊規格、拿掉幀率要求，不要退回直式規格（會又裁切放大） */
+      navigator.mediaDevices.getUserMedia({
+          video:{ facingMode:facing, width:{ideal:m.w}, height:{ideal:m.h} }, audio:true })
         .then(function(stream){
-          camStream = stream;
-          var v = $("camVideo"); v.srcObject = stream;
-          v.classList.toggle("mirror", facing === "user");
-          v.play().catch(function(){});
+          attachStream(stream);
           toast("這支手機不支援目前畫質，已自動調整");
-        }).catch(function(){ camError("找不到可用的鏡頭，請確認手機鏡頭沒有被其他 App 占用。"); });
+        })
+        .catch(function(){
+          return navigator.mediaDevices.getUserMedia({ video:{ facingMode:facing }, audio:true })
+            .then(function(stream){
+              attachStream(stream);
+              toast("這支手機不支援目前畫質，已自動調整");
+            });
+        })
+        .catch(function(){ camError("找不到可用的鏡頭，請確認手機鏡頭沒有被其他 App 占用。"); });
     } else if (err && (err.name === "NotAllowedError" || err.name === "SecurityError")) {
       camError("需要相機和麥克風權限才能拍。請在瀏覽器跳出詢問時按「允許」；如果已經按了封鎖，請到瀏覽器設定裡把這個網站的相機、麥克風改成允許，再按下面再試一次。");
     } else {
@@ -850,6 +878,43 @@ function fmtClock(sec){
   var p = function(n){ return (n<10?"0":"") + n; };
   return p(Math.floor(sec/60)) + ":" + p(sec%60);
 }
+/* 錄影合成：把預覽畫面以 cover 方式置中裁切到 9:16 canvas 再錄，
+   成片比例與視角跟預覽一致，不受 track 實際方向／比例影響。
+   前鏡頭預覽的鏡像只是 CSS，canvas 抓的是原始畫面，成片維持不鏡像（同舊版）。 */
+var recCanvas = null, recCtx = null, recRaf = null;
+function drawRecFrame(){
+  if (!recCanvas || !recCtx) return;
+  var v = $("camVideo"), vw = v.videoWidth, vh = v.videoHeight;
+  if (!vw || !vh) return;
+  var target = recCanvas.width / recCanvas.height, srcAspect = vw / vh;
+  var sw, sh, sx, sy;
+  if (srcAspect > target) { sh = vh; sw = vh * target; sx = (vw - sw) / 2; sy = 0; }
+  else { sw = vw; sh = vw / target; sx = 0; sy = (vh - sh) / 2; }
+  recCtx.drawImage(v, sx, sy, sw, sh, 0, 0, recCanvas.width, recCanvas.height);
+}
+function startRecCanvas(m){
+  var canvas = document.createElement("canvas");
+  if (!canvas.captureStream) return null;
+  canvas.width = m.outW; canvas.height = m.outH;
+  recCanvas = canvas;
+  recCtx = canvas.getContext("2d");
+  if (!recCtx) { recCanvas = null; return null; }
+  drawRecFrame();
+  var canvasStream;
+  try { canvasStream = canvas.captureStream(m.fps); }
+  catch(e) { recCanvas = null; recCtx = null; return null; }
+  var loop = function(){
+    drawRecFrame();
+    recRaf = requestAnimationFrame(loop);
+  };
+  recRaf = requestAnimationFrame(loop);
+  var tracks = canvasStream.getVideoTracks().concat(camStream.getAudioTracks());
+  return new MediaStream(tracks);
+}
+function stopRecCanvas(){
+  if (recRaf) cancelAnimationFrame(recRaf);
+  recRaf = null; recCanvas = null; recCtx = null;
+}
 $("recBtn").onclick = function(){
   if (recorder && recorder.state === "recording") { stopRecording(); return; }
   if (!camStream) { toast("相機還沒開好，等一下再按"); return; }
@@ -860,17 +925,32 @@ $("recBtn").onclick = function(){
       [{ label:"知道了", cls:"btn-dark" }]);
     return;
   }
+  /* 優先錄 canvas 合成的 9:16 畫面；瀏覽器不支援 captureStream 才退回直接錄鏡頭流 */
+  var recStream = startRecCanvas(RES_MODES[resIdx]) || camStream;
   try {
-    recorder = mime ? new MediaRecorder(camStream, { mimeType:mime, videoBitsPerSecond:12000000 })
-                    : new MediaRecorder(camStream);
+    recorder = mime ? new MediaRecorder(recStream, { mimeType:mime, videoBitsPerSecond:12000000 })
+                    : new MediaRecorder(recStream);
   } catch(err) {
+    stopRecCanvas();
     try { recorder = new MediaRecorder(camStream); }
     catch(e2) { toast("錄影啟動失敗，換個瀏覽器試試"); return; }
   }
   recChunks = [];
   recorder.ondataavailable = function(e){ if (e.data && e.data.size) recChunks.push(e.data); };
   recorder.onstop = onRecordingStopped;
-  recorder.start(500);
+  try {
+    recorder.start(500);
+  } catch(err) {
+    /* canvas 合成在這支手機啟動不了就退回直接錄鏡頭流，至少錄得下來 */
+    stopRecCanvas();
+    try {
+      recorder = new MediaRecorder(camStream);
+      recChunks = [];
+      recorder.ondataavailable = function(e){ if (e.data && e.data.size) recChunks.push(e.data); };
+      recorder.onstop = onRecordingStopped;
+      recorder.start(500);
+    } catch(e2) { toast("錄影啟動失敗，換個瀏覽器試試"); return; }
+  }
   recStart = Date.now();
   $("recBtn").classList.add("recording");
   $("recBadge").classList.add("on");
@@ -887,6 +967,7 @@ function stopRecording(){
   $("recBadge").classList.remove("on");
 }
 function onRecordingStopped(){
+  stopRecCanvas();
   var type = (recorder && recorder.mimeType) || "video/mp4";
   lastVideoExt = type.indexOf("webm") >= 0 ? "webm" : "mp4";
   var blob = new Blob(recChunks, { type:type });
