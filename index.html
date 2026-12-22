@@ -3,7 +3,14 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<link rel="icon" href="data:," />
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png" />
+<meta name="theme-color" content="#000000" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="看著拍" />
 <title>看著拍網頁版</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -142,7 +149,14 @@
   .cam-top .switch::after{ width:22px; height:22px; }
   .cam-top .switch.on{ background:var(--accent); }
   .cam-top .switch.on::after{ left:21px; }
-  .res-btn{ color:#fff; font-size:15px; font-weight:600; padding:8px 2px; margin-left:auto; white-space:nowrap; }
+  .res-btn{ color:#fff; font-size:15px; font-weight:600; padding:8px 2px; white-space:nowrap; }
+  .res-btn.first{ margin-left:auto; }
+  .fs-btn{ color:#fff; font-size:19px; font-weight:700; padding:6px 4px; white-space:nowrap; line-height:1; }
+  .install-btn{ position:fixed; left:18px; bottom:calc(24px + var(--bottom-pad)); z-index:15;
+    width:76px; height:76px; padding:8px 6px; border-radius:18px;
+    background:var(--accent); color:var(--accent-ink); font-size:14px; font-weight:800;
+    line-height:1.35; white-space:normal; box-shadow:0 6px 18px rgba(0,0,0,.25); }
+  body.batch .install-btn{ display:none; }
   .stage-wrap{ flex:1; min-height:0; display:flex; background:#000; }
   /* 預覽窗填滿螢幕寬、以及頂欄與底欄之間的全部高度，不留左右黑邊；
      它在 flex 欄位裡只佔中間那一段，頂欄底欄永遠可見、不被蓋住 */
@@ -281,6 +295,7 @@
   </div>
   <div id="cardList"></div>
   <button id="fab" aria-label="新增稿件">＋</button>
+  <button class="install-btn" id="installBtn">⬇<br>加到<br>主畫面</button>
   <button id="batchDelete" disabled>刪除</button>
 </section>
 
@@ -339,6 +354,11 @@
         <button data-sens="50">寬鬆</button>
       </div>
     </div>
+    <div class="set-card" id="installCard">
+      <h3>加到主畫面</h3>
+      <p class="hint">加到主畫面後點圖示就能開，沒有網址列、接近全螢幕，離線也能用。</p>
+      <button class="btn btn-dark" id="installBtn2" style="width:100%">⬇ 加到主畫面</button>
+    </div>
     <button class="wide-btn" id="checkCamBtn">檢查手機鏡頭</button>
     <div class="version">看著拍網頁版 v2（離線跟讀）</div>
   </div>
@@ -386,7 +406,9 @@
     <button class="cam-back" id="camBack" aria-label="返回">⬅</button>
     <span class="cam-ctl">格線 <button class="switch" id="gridSwitch" aria-label="格線開關"></button></span>
     <span class="cam-ctl">提詞 <button class="switch on" id="promptSwitch" aria-label="提詞開關"></button></span>
-    <button class="res-btn" id="resBtn">1080 · 流暢</button>
+    <button class="res-btn first" id="resBtn" aria-label="切換畫質">1080</button>
+    <button class="res-btn" id="fpsBtn" aria-label="切換幀率">流暢</button>
+    <button class="fs-btn" id="fsBtn" aria-label="全螢幕">⛶</button>
   </div>
   <div class="cam-bottom">
     <button class="album-btn" id="albumBtn">相簿</button>
@@ -423,7 +445,8 @@ var THEMES = [
   ["咖啡","#7a4a21"],["水泥灰","#5c5c5e"],["純黑","#111111"],["白色","#ffffff"]
 ];
 var settings = { bg:"gray", theme:"#f5c518", lang:"hant", sens:60, pasteTitle:true,
-                 grid:false, fontSize:30, promptW:0, promptH:0, promptX:0, promptY:0, speed:3.5 };
+                 grid:false, fontSize:30, promptW:0, promptH:0, promptX:0, promptY:0, speed:3.5,
+                 res:1080, fps:60 };
 try {
   var saved = JSON.parse(localStorage.getItem(LS_SETTINGS) || "null");
   if (saved) for (var k in saved) settings[k] = saved[k];
@@ -797,6 +820,13 @@ var RES_MODES = [
   { label:"720 · 30",    w:1280, h:720,  outW:720,  outH:1280, fps:30 }
 ];
 var camStream = null, facing = "user", resIdx = 0, camScript = null;
+function syncResIdx(){
+  if (settings.res !== 720) settings.res = 1080;
+  if (settings.fps !== 30) settings.fps = 60;
+  resIdx = (settings.res === 720 ? 2 : 0) + (settings.fps === 30 ? 1 : 0);
+  $("resBtn").textContent = String(settings.res);
+  $("fpsBtn").textContent = settings.fps === 30 ? "30" : "流暢";
+}
 var recorder = null, recChunks = [], recStart = 0, recTimer = null;
 var lastVideoUrl = null, lastVideoExt = "mp4";
 
@@ -873,7 +903,7 @@ function startStream(){
 function openCamera(script){
   camScript = script;
   showView("camera");
-  $("resBtn").textContent = RES_MODES[resIdx].label;
+  syncResIdx();
   $("promptSwitch").classList.add("on");
   $("prompter").classList.add("on");
   $("precheck").style.display = "";
@@ -912,10 +942,38 @@ $("flipBtn").onclick = function(){
 };
 $("resBtn").onclick = function(){
   if (recorder && recorder.state === "recording") { toast("錄影中不能切畫質"); return; }
-  resIdx = (resIdx + 1) % RES_MODES.length;
-  $("resBtn").textContent = RES_MODES[resIdx].label;
-  startStream();
+  settings.res = settings.res === 1080 ? 720 : 1080;
+  saveSettings(); syncResIdx(); startStream();
 };
+$("fpsBtn").onclick = function(){
+  if (recorder && recorder.state === "recording") { toast("錄影中不能切幀率"); return; }
+  settings.fps = settings.fps === 60 ? 30 : 60;
+  saveSettings(); syncResIdx(); startStream();
+};
+/* 全螢幕：退出後按同一顆可再進（安卓 Chrome 支援；iPhone 不給網頁全螢幕就隱藏） */
+function fsElement(){ return document.fullscreenElement || document.webkitFullscreenElement || null; }
+function syncFsBtn(){
+  var b = $("fsBtn");
+  var supported = !!(document.documentElement.requestFullscreen ||
+                     document.documentElement.webkitRequestFullscreen);
+  b.style.display = supported ? "" : "none";
+  b.textContent = fsElement() ? "🗗" : "⛶";
+  b.setAttribute("aria-label", fsElement() ? "退出全螢幕" : "全螢幕");
+}
+$("fsBtn").onclick = function(){
+  try {
+    if (fsElement()) {
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } else {
+      var el = document.documentElement;
+      var r = (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+      if (r && r.catch) r.catch(function(){ toast("這個瀏覽器不支援全螢幕"); });
+    }
+  } catch(e){ toast("這個瀏覽器不支援全螢幕"); }
+};
+document.addEventListener("fullscreenchange", syncFsBtn);
+document.addEventListener("webkitfullscreenchange", syncFsBtn);
+syncFsBtn();
 $("gridSwitch").onclick = function(){
   settings.grid = !settings.grid; saveSettings(); applySettings();
 };
@@ -1855,8 +1913,53 @@ function adjustSpeed(delta){
 $("speedDown").onclick = function(){ adjustSpeed(-0.5); };
 $("speedUp").onclick = function(){ adjustSpeed(0.5); };
 
+/* ---------- 加到主畫面（PWA 安裝） ---------- */
+var deferredInstall = null;
+var isStandalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+                   window.navigator.standalone === true;
+var isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+            (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+window.addEventListener("beforeinstallprompt", function(e){
+  e.preventDefault();
+  deferredInstall = e;
+  syncInstallBtns();
+});
+window.addEventListener("appinstalled", function(){
+  deferredInstall = null;
+  isStandalone = true;
+  syncInstallBtns();
+  toast("已加到主畫面");
+});
+function syncInstallBtns(){
+  var hide = isStandalone;
+  $("installBtn").style.display = hide ? "none" : "";
+  $("installCard").style.display = hide ? "none" : "";
+}
+function doInstall(){
+  if (deferredInstall) {
+    deferredInstall.prompt();
+    deferredInstall.userChoice.then(function(choice){
+      if (choice && choice.outcome === "accepted") { deferredInstall = null; syncInstallBtns(); }
+    }).catch(function(){});
+    return;
+  }
+  if (isIOS) {
+    showModal("加到主畫面",
+      "iPhone 要自己點選單，照這樣做：\n\n1. 點瀏覽器下方的「分享」按鈕（方框加向上箭頭）\n2. 往下滑，點「加入主畫面」\n3. 按右上角「新增」\n\n之後點桌面上的「看著拍」圖示就能開，沒有網址列、接近全螢幕。",
+      [{ label:"知道了", cls:"btn-dark" }]);
+  } else {
+    showModal("加到主畫面",
+      "照這樣做：\n\n1. 點瀏覽器右上角選單（⋮）\n2. 點「安裝應用程式」或「加到主畫面」\n3. 按「安裝」確認\n\n之後點桌面上的「看著拍」圖示就能開，沒有網址列、接近全螢幕，離線也能用。",
+      [{ label:"知道了", cls:"btn-dark" }]);
+  }
+}
+$("installBtn").onclick = doInstall;
+$("installBtn2").onclick = doInstall;
+syncInstallBtns();
+
 /* ---------- 啟動 ---------- */
 applySettings();
+syncResIdx();
 renderLibrary();
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").catch(function(){});

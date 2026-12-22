@@ -1,9 +1,13 @@
 /* 看著拍網頁版離線快取：載過一次後飛航重開可用 */
-var CACHE = "kanzhepai-v3";
+var CACHE = "kanzhepai-v4";
 var FILES = [
   "./",
   "./index.html",
   "./asr-worker.js",
+  "./manifest.json",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./icon-180.png",
   "./asr/sherpa-onnx-asr.js",
   "./asr/sherpa-onnx-wasm-main-asr.js",
   "./asr/sherpa-onnx-wasm-main-asr.wasm",
