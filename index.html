@@ -3,876 +3,1140 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
-<title>前鏡頭 60 幀測試</title>
+<title>看著拍網頁版</title>
 <style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   :root{
-    --bg:#e9edf1; --panel:#ffffff; --panel2:#f3f6f8; --ink:#151a20; --sub:#5b6672;
-    --line:#d5dce3; --accent:#d92d20; --accent-ink:#ffffff;
-    --ok:#067647; --ok-bg:#e6f4ec; --warn:#b54708; --warn-bg:#fdf0e2;
-    --bad:#b42318; --bad-bg:#fdecea; --stage:#0b0e12; --chip:rgba(10,14,18,.72);
-    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+    --accent:#f5c518;
+    --ink:#1c1c1e; --sub:#7a7a7e; --card:#ffffff; --page:#e9e9ea;
+    --btn-dark:#4a4a4c; --btn-light:#e3e3e5; --line:#d8d8da; --red:#d63a2f;
+    --bottom-pad:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
   }
-  @media (prefers-color-scheme:dark){
-    :root{
-      --bg:#0d1117; --panel:#161c24; --panel2:#1b232e; --ink:#eef2f6; --sub:#9aa7b4;
-      --line:#2a3441; --accent:#f04438;
-      --ok:#4cc38a; --ok-bg:#12291e; --warn:#f5a524; --warn-bg:#2e2110;
-      --bad:#ff8a80; --bad-bg:#331714; --stage:#05070a;
-    }
-  }
-  *{box-sizing:border-box}
-  html{-webkit-text-size-adjust:100%}
-  body{
-    margin:0;background:var(--bg);color:var(--ink);
-    font-family:"PingFang TC","PingFang SC","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif;
-    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
-  }
-  main{max-width:560px;margin:0 auto;padding:18px 16px 32px}
-  header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:6px}
-  h1{font-size:24px;line-height:1.25;margin:0;font-weight:800;letter-spacing:.01em}
-  .ver{font-family:var(--mono);font-size:13px;color:var(--sub);border:1px solid var(--line);
-       border-radius:999px;padding:3px 10px;background:var(--panel);white-space:nowrap}
-  .lede{color:var(--sub);font-size:15px;line-height:1.65;margin:0 0 16px}
-  .lede strong{color:var(--ink)}
-
-  /* ---- preview stage ---- */
-  .stage{position:relative;background:var(--stage);border-radius:18px;overflow:hidden;
-         aspect-ratio:3/4;max-height:62vh;width:100%}
-  .stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
-               transform:scaleX(-1);display:block}
-  .stage-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
-               justify-content:center;gap:10px;color:#8b98a5;text-align:center;padding:24px}
-  .stage-empty svg{opacity:.55}
-  .stage-empty p{margin:0;font-size:14px;line-height:1.6}
-  .badge{position:absolute;background:var(--chip);color:#fff;border-radius:999px;
-         font-family:var(--mono);font-size:13px;padding:5px 12px;backdrop-filter:blur(4px);
-         display:none;white-space:nowrap}
-  .badge.show{display:block}
-  #badgeRes{top:12px;left:12px}
-  #badgeFps{top:12px;right:12px;font-size:15px;font-weight:700}
-  #badgeFps small{font-weight:400;opacity:.75;font-size:11px}
-  .progress{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(255,255,255,.14);display:none}
-  .progress.show{display:block}
-  .progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s linear}
-  .stage-note{position:absolute;left:12px;bottom:14px;display:none}
-  .stage-note.show{display:block}
-
-  /* ---- permission help (shown when camera is blocked) ---- */
-  .perm{display:none;background:var(--warn-bg);border:1.5px solid var(--warn);
-        border-radius:18px;padding:18px;margin:0 0 16px}
-  .perm.show{display:block}
-  .perm h2{font-size:18px;margin:0 0 6px;line-height:1.4}
-  .perm .why{margin:0 0 14px;font-size:14px;line-height:1.65;color:var(--ink)}
-  .addrbar{display:flex;align-items:center;gap:10px;background:var(--panel);
-           border:1px solid var(--line);border-radius:999px;padding:8px 14px 8px 8px;margin-bottom:16px}
-  .addrbar .lock{flex:none;width:38px;height:38px;border-radius:50%;background:var(--accent);
-                 color:#fff;display:flex;align-items:center;justify-content:center;
-                 box-shadow:0 0 0 0 rgba(217,45,32,.45);animation:lockPulse 1.6s ease-out infinite}
-  @keyframes lockPulse{70%{box-shadow:0 0 0 10px rgba(217,45,32,0)}100%{box-shadow:0 0 0 0 rgba(217,45,32,0)}}
-  @media (prefers-reduced-motion:reduce){.addrbar .lock{animation:none}}
-  .addrbar .addr{color:var(--sub);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .addrbar .tap{margin-left:auto;flex:none;font-size:13px;font-weight:800;color:var(--accent)}
-  .perm ol{list-style:none;counter-reset:step;margin:0;padding:0}
-  .perm ol li{counter-increment:step;position:relative;padding:0 0 12px 44px;
-              font-size:16px;line-height:1.55}
-  .perm ol li:last-child{padding-bottom:4px}
-  .perm ol li::before{content:counter(step);position:absolute;left:0;top:0;
-              width:30px;height:30px;border-radius:50%;background:var(--ink);color:var(--panel);
-              font-family:var(--mono);font-size:15px;font-weight:700;
-              display:flex;align-items:center;justify-content:center}
-  .perm ol b{font-weight:800}
-  .perm .fallback{margin:12px 0 0;font-size:13px;line-height:1.7;color:var(--sub)}
-  .perm .fallback b{color:var(--ink)}
-  #permRetryBtn{width:100%;margin-top:14px;background:var(--accent);color:var(--accent-ink);
-                font-size:17px;font-weight:800;letter-spacing:.04em;padding:14px}
-  #permRetryBtn:active{transform:scale(.99)}
-  #permNote{display:none;margin:10px 2px 0;font-size:14px;line-height:1.6;font-weight:700;color:var(--bad)}
-  #permNote.show{display:block}
-
-  /* ---- controls ---- */
-  .controls{margin:16px 0 4px}
-  button{font:inherit;cursor:pointer;border:0;border-radius:14px;min-height:52px}
-  #startBtn{width:100%;background:var(--accent);color:var(--accent-ink);
-            font-size:18px;font-weight:800;letter-spacing:.06em;padding:14px}
-  #startBtn:disabled{opacity:.45;cursor:default}
-  #startBtn:not(:disabled):active{transform:scale(.99)}
-  .hint{color:var(--sub);font-size:13px;line-height:1.6;text-align:center;margin:10px 4px 0}
-  #status{font-size:15px;line-height:1.6;text-align:center;margin:12px 4px 0;min-height:24px;font-weight:600}
-
-  /* ---- result cards: one row per trick ---- */
-  .probes{display:grid;grid-template-columns:1fr;gap:12px;margin-top:18px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
-  .card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
-  .card h2{font-size:16px;margin:0 0 2px;font-weight:800;line-height:1.4}
-  .card .req{font-family:var(--mono);font-size:12px;color:var(--sub);margin:0;line-height:1.6;word-break:break-word}
-  .fps-num{font-family:var(--mono);font-size:34px;font-weight:700;line-height:1.05;white-space:nowrap;text-align:right}
-  .fps-num small{font-size:15px;color:var(--sub);font-weight:400}
-  .fps-num.dim{color:var(--sub)}
-  .rows{margin-top:10px;border-top:1px solid var(--line);padding-top:8px;
-        font-size:13px;line-height:1.9;color:var(--sub)}
-  .rows b{color:var(--ink);font-family:var(--mono);font-weight:600}
-  .trail{font-family:var(--mono);font-size:11px;line-height:1.7;color:var(--sub);
-         word-break:break-word;margin-top:4px}
-  .trail:empty{display:none}
-  .tag{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 10px;margin-top:8px}
-  .tag.ok{background:var(--ok-bg);color:var(--ok)}
-  .tag.no{background:var(--warn-bg);color:var(--warn)}
-  .tag.idle{background:var(--panel2);color:var(--sub)}
-
-  /* ---- verdict / error ---- */
-  .verdict{margin-top:14px;border-radius:16px;padding:16px 18px;display:none;
-           background:var(--panel);border:1px solid var(--line)}
-  .verdict.show{display:block}
-  .verdict h2{font-size:16px;margin:0 0 8px}
-  .verdict ul{margin:0;padding-left:20px;line-height:1.85;font-size:15px}
-  .verdict .big{font-size:19px;font-weight:800;line-height:1.5;margin:0 0 8px}
-  .verdict.good{border-color:var(--ok);background:var(--ok-bg)}
-  .verdict.meh{border-color:var(--warn);background:var(--warn-bg)}
-  .verdict.error{border-color:var(--bad);background:var(--bad-bg)}
-  #copyBtn{width:100%;margin-top:14px;background:var(--panel);color:var(--ink);
-           border:1px solid var(--line);font-size:15px;font-weight:700;padding:12px;display:none}
-  #copyBtn.show{display:block}
-
-  footer{margin-top:22px;color:var(--sub);font-size:12px;line-height:1.7}
-  footer .ua{font-family:var(--mono);word-break:break-all;background:var(--panel2);
-             border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:6px}
+  body[data-bg="white"]{ --page:#ffffff; --card:#f4f4f5; --btn-light:#ececee; }
+  body[data-bg="dark"]{ --page:#161617; --card:#262627; --ink:#f2f2f3; --sub:#a7a7ab;
+    --btn-dark:#f2f2f3; --btn-light:#3a3a3c; --line:#3d3d3f; }
+  body[data-bg="dark"] .btn-dark{ color:#161617; }
+  body[data-bg="dark"] input, body[data-bg="dark"] textarea{ color:var(--ink); }
+  html,body{ height:100%; }
+  body{ margin:0; background:var(--page); color:var(--ink);
+    font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif; }
+  button{ font:inherit; border:0; cursor:pointer; color:inherit; background:none;
+    min-height:36px; transition:transform .08s ease, filter .08s ease, opacity .08s ease; }
+  button:active{ transform:scale(.96); filter:brightness(1.18); }
+  .view{ position:fixed; inset:0; max-width:560px; margin:0 auto; display:none;
+    flex-direction:column; background:var(--page); }
+  .view.active{ display:flex; }
+  /* ---------- 稿件庫 ---------- */
+  .lib-head{ flex:none; padding:18px 18px 10px; }
+  .lib-top{ display:flex; align-items:center; justify-content:space-between; min-height:44px; }
+  .app-name{ font-size:15px; color:var(--sub); letter-spacing:.14em; }
+  .lib-title{ font-size:30px; font-weight:800; margin:2px 0 12px; }
+  .gear-btn{ font-size:17px; font-weight:600; padding:8px 4px 8px 16px; }
+  .batch-x{ font-size:24px; font-weight:700; padding:6px 14px 6px 2px; display:none; }
+  .select-all{ font-size:17px; font-weight:600; padding:8px 2px 8px 16px; display:none; }
+  body.batch .batch-x, body.batch .select-all{ display:block; }
+  body.batch .gear-btn, body.batch .app-name{ display:none; }
+  .search-wrap{ position:relative; }
+  .search-wrap input{ width:100%; height:48px; border:1px solid var(--line); border-radius:14px;
+    background:var(--card); padding:0 16px 0 42px; font-size:17px; outline:none; }
+  .search-wrap input:focus{ border-color:var(--accent); }
+  .search-ico{ position:absolute; left:14px; top:50%; transform:translateY(-50%);
+    color:var(--sub); font-size:18px; pointer-events:none; }
+  #cardList{ flex:1; overflow-y:auto; padding:8px 18px calc(110px + var(--bottom-pad));
+    -webkit-overflow-scrolling:touch; }
+  .card{ position:relative; background:var(--card); border-radius:18px; padding:18px;
+    margin-bottom:14px; box-shadow:0 1px 4px rgba(0,0,0,.06); cursor:pointer;
+    user-select:none; -webkit-user-select:none; transition:transform .08s ease, opacity .15s; }
+  .card:active{ transform:scale(.985); }
+  .card h3{ margin:0 0 8px; font-size:20px; line-height:1.4; word-break:break-word; }
+  .card p{ margin:0; font-size:15.5px; line-height:1.65; color:var(--sub);
+    display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;
+    word-break:break-word; }
+  .card .date{ margin-top:10px; font-size:12.5px; color:var(--sub); opacity:.75; }
+  .card mark{ background:none; color:var(--red); font-weight:700; }
+  .card .check{ position:absolute; right:16px; bottom:14px; width:28px; height:28px;
+    border-radius:50%; border:2px solid #b9b9bc; display:none; align-items:center;
+    justify-content:center; font-size:16px; font-weight:900; color:#1c1c1e; background:transparent; }
+  body.batch .card .check{ display:flex; }
+  .card.selected{ opacity:.55; }
+  .card.selected .check{ background:var(--accent); border-color:var(--accent); }
+  .empty{ text-align:center; color:var(--sub); padding:70px 30px; line-height:1.9; font-size:16px; }
+  #fab{ position:absolute; right:22px; bottom:calc(26px + var(--bottom-pad));
+    width:64px; height:64px; border-radius:50%; background:var(--accent); color:#1c1c1e;
+    font-size:36px; font-weight:300; line-height:1; box-shadow:0 6px 18px rgba(0,0,0,.25); z-index:5; }
+  body.batch #fab{ display:none; }
+  #batchDelete{ position:absolute; right:22px; bottom:calc(26px + var(--bottom-pad)); z-index:5;
+    display:none; background:var(--red); color:#fff; font-size:17px; font-weight:700;
+    padding:14px 30px; border-radius:999px; box-shadow:0 6px 18px rgba(0,0,0,.25); }
+  body.batch #batchDelete{ display:block; }
+  #batchDelete:disabled{ opacity:.4; }
+  /* ---------- 共用 ---------- */
+  .back-row{ flex:none; padding:14px 10px 4px; }
+  .back-btn{ font-size:19px; font-weight:800; padding:10px 18px 10px 8px; display:flex;
+    align-items:center; gap:8px; }
+  .back-btn .arrow{ font-size:30px; font-weight:900; line-height:1; }
+  .page-title{ font-size:30px; font-weight:800; margin:4px 18px 14px; flex:none; }
+  .btn{ border-radius:14px; font-size:17px; font-weight:600; padding:15px 10px; }
+  .btn-light{ background:var(--card); box-shadow:0 1px 4px rgba(0,0,0,.07); }
+  .btn-dark{ background:var(--btn-dark); color:#fff; }
+  .btn-danger{ background:var(--card); color:var(--red); box-shadow:0 1px 4px rgba(0,0,0,.07); }
+  /* 撥鈕開關 */
+  .switch{ position:relative; width:58px; height:34px; flex:none; border-radius:999px;
+    background:#c9c9cc; padding:0; min-height:34px; }
+  .switch::after{ content:""; position:absolute; top:3px; left:3px; width:28px; height:28px;
+    border-radius:50%; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.3);
+    transition:left .18s ease; }
+  .switch.on{ background:#34c759; }
+  .switch.on::after{ left:27px; }
+  .switch:active{ transform:none; filter:brightness(1.08); }
+  /* ---------- 編輯頁 ---------- */
+  #view-editor{ z-index:10; }
+  #view-editor.revealing{ transition:clip-path .45s cubic-bezier(.3,.7,.3,1); }
+  .title-box{ flex:none; margin:6px 18px 12px; }
+  .title-box input{ width:100%; border:0; border-radius:16px; background:var(--card);
+    padding:16px 18px; font-size:21px; font-weight:700; outline:none; line-height:1.4; }
+  .body-box{ flex:1; margin:0 18px; min-height:0; }
+  .body-box textarea{ width:100%; height:100%; border:0; border-radius:16px; background:var(--card);
+    padding:18px; font-size:18px; line-height:1.75; outline:none; resize:none;
+    font-family:inherit; }
+  .editor-foot{ flex:none; padding:12px 18px calc(16px + var(--bottom-pad)); }
+  .paste-row{ display:flex; align-items:center; justify-content:space-between; gap:12px;
+    background:var(--card); border-radius:14px; padding:10px 16px; margin-bottom:12px;
+    font-size:16.5px; box-shadow:0 1px 4px rgba(0,0,0,.06); }
+  .foot-btns{ display:flex; gap:12px; margin-bottom:12px; }
+  .foot-btns .btn{ flex:1; }
+  .editor-foot .btn-danger{ width:100%; }
+  /* ---------- 設定頁 ---------- */
+  #view-settings{ z-index:10; }
+  .set-scroll{ flex:1; overflow-y:auto; padding:0 18px calc(30px + var(--bottom-pad)); }
+  .set-card{ background:var(--card); border-radius:18px; padding:20px 18px; margin-bottom:16px;
+    box-shadow:0 1px 4px rgba(0,0,0,.06); }
+  .set-card h3{ margin:0 0 6px; font-size:19px; }
+  .set-card .hint{ margin:0 0 14px; color:var(--sub); font-size:14.5px; line-height:1.6; }
+  .set-label{ font-size:15.5px; color:var(--sub); margin:14px 0 10px; }
+  .seg{ display:flex; gap:10px; }
+  .seg button{ flex:1; border-radius:12px; padding:13px 4px; font-size:16.5px; font-weight:600;
+    background:var(--btn-light); border:2px solid transparent; }
+  .seg button.sel{ background:var(--btn-dark); color:#fff; }
+  body[data-bg="dark"] .seg button.sel{ color:#161617; }
+  .seg button.sel-outline{ background:var(--card); border-color:#8e8e93; }
+  .swatches{ display:grid; grid-template-columns:repeat(6,1fr); gap:14px 6px; }
+  .swatch{ display:flex; flex-direction:column; align-items:center; gap:6px; font-size:13px;
+    color:var(--sub); padding:2px 0; }
+  .swatch .dot{ width:44px; height:44px; border-radius:50%; border:2px solid rgba(0,0,0,.12); }
+  .swatch.sel .dot{ box-shadow:0 0 0 3px var(--card), 0 0 0 5.5px #8e8e93; }
+  .wide-btn{ width:100%; background:var(--card); border-radius:16px; padding:18px;
+    font-size:17.5px; font-weight:600; box-shadow:0 1px 4px rgba(0,0,0,.07); margin-bottom:16px; }
+  .version{ text-align:center; color:var(--sub); font-size:14px; padding:6px 0 10px; }
+  /* ---------- 相機頁 ---------- */
+  #view-camera{ z-index:20; background:#000; max-width:none; }
+  .cam-top{ flex:none; display:flex; align-items:center; gap:10px; padding:12px 12px;
+    color:#fff; flex-wrap:nowrap; }
+  .cam-back{ color:#fff; font-size:34px; font-weight:900; line-height:1; padding:4px 10px 4px 2px; }
+  .cam-ctl{ display:flex; align-items:center; gap:6px; font-size:15.5px; font-weight:600; white-space:nowrap; }
+  .cam-top .switch{ width:46px; height:28px; min-height:28px; background:#555; }
+  .cam-top .switch::after{ width:22px; height:22px; }
+  .cam-top .switch.on{ background:#34c759; }
+  .cam-top .switch.on::after{ left:21px; }
+  .res-btn{ color:#fff; font-size:15px; font-weight:600; padding:8px 2px; margin-left:auto; white-space:nowrap; }
+  .stage-wrap{ flex:1; min-height:0; display:flex; align-items:center; justify-content:center;
+    background:#000; }
+  .stage{ position:relative; height:100%; aspect-ratio:9/16; max-width:100%;
+    background:#111; overflow:hidden; }
+  @media (max-aspect-ratio:9/16){ .stage{ width:100%; height:auto; } }
+  .stage video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .stage video.mirror{ transform:scaleX(-1); }
+  .grid-lines{ position:absolute; inset:0; pointer-events:none; display:none; }
+  .grid-lines.on{ display:block; }
+  .grid-lines i{ position:absolute; background:rgba(255,255,255,.45); }
+  .grid-lines i:nth-child(1){ left:33.33%; top:0; width:1px; height:100%; }
+  .grid-lines i:nth-child(2){ left:66.66%; top:0; width:1px; height:100%; }
+  .grid-lines i:nth-child(3){ top:33.33%; left:0; height:1px; width:100%; }
+  .grid-lines i:nth-child(4){ top:66.66%; left:0; height:1px; width:100%; }
+  .focus-box{ position:absolute; width:74px; height:74px; border:2px solid #ffd60a;
+    border-radius:6px; transform:translate(-50%,-50%) scale(1.25); opacity:0;
+    pointer-events:none; transition:transform .18s ease, opacity .3s ease; }
+  .focus-box.show{ opacity:1; transform:translate(-50%,-50%) scale(1); }
+  .rec-badge{ position:absolute; top:14px; left:50%; transform:translateX(-50%);
+    display:none; align-items:center; gap:8px; background:rgba(0,0,0,.55); color:#fff;
+    padding:6px 16px; border-radius:999px; font-size:16px; font-variant-numeric:tabular-nums; }
+  .rec-badge.on{ display:flex; }
+  .rec-badge i{ width:11px; height:11px; border-radius:50%; background:#ff3b30;
+    animation:blink 1.1s infinite; }
+  @keyframes blink{ 50%{ opacity:.25; } }
+  .precheck{ position:absolute; left:14px; right:14px; bottom:16px; background:rgba(0,0,0,.6);
+    color:#fff; border-radius:999px; padding:10px 18px; font-size:14.5px; text-align:center;
+    pointer-events:none; }
+  /* 提詞浮窗 */
+  .prompter{ position:absolute; left:12px; right:12px; top:12%; max-height:52%;
+    display:none; flex-direction:column; background:rgba(0,0,0,.58); border-radius:18px;
+    color:#fff; backdrop-filter:blur(3px); }
+  .prompter.on{ display:flex; }
+  .prompter-bar{ flex:none; display:flex; align-items:center; gap:6px; padding:8px 10px 4px;
+    cursor:grab; touch-action:none; }
+  .prompter-bar .grip{ flex:1; text-align:center; color:rgba(255,255,255,.55);
+    font-size:12.5px; letter-spacing:.08em; padding:6px 0; white-space:nowrap; }
+  .p-btn{ color:#fff; font-size:14px; font-weight:700; padding:7px 9px; white-space:nowrap; border-radius:999px;
+    background:rgba(255,255,255,.16); min-height:36px; }
+  .p-btn.on{ background:var(--accent); color:#1c1c1e; }
+  .speed-row{ flex:none; display:flex; align-items:center; gap:6px; padding:2px 10px 6px; }
+  .speed-val{ flex:1; text-align:center; color:rgba(255,255,255,.75); font-size:13.5px;
+    font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .prompter-text{ flex:1; min-height:0; overflow-y:auto; padding:8px 20px 26px; font-size:30px; line-height:1.75;
+    font-weight:700; scroll-behavior:smooth; -webkit-overflow-scrolling:touch; }
+  .prompter-resize{ position:absolute; right:0; bottom:0; width:40px; height:40px;
+    display:flex; align-items:flex-end; justify-content:flex-end; padding:0 5px 5px 0;
+    cursor:nwse-resize; touch-action:none; z-index:2; }
+  .prompter-text .done{ color:rgba(255,255,255,.42); }
+  .prompter-text .cur{ background:#ffd60a; color:#1c1c1e; border-radius:4px; }
+  .heard{ flex:none; padding:0 20px 12px; font-size:14.5px; color:#ffd60a; min-height:20px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cam-bottom{ flex:none; display:flex; align-items:center; justify-content:space-between;
+    padding:16px 34px calc(20px + var(--bottom-pad)); color:#fff; }
+  .album-btn{ width:56px; height:56px; border:2px solid rgba(255,255,255,.75); border-radius:12px;
+    color:#fff; font-size:14.5px; display:flex; align-items:center; justify-content:center;
+    overflow:hidden; padding:0; }
+  .album-btn video{ width:100%; height:100%; object-fit:cover; pointer-events:none; }
+  .rec-btn{ width:78px; height:78px; border-radius:50%; background:#fff; padding:7px; }
+  .rec-btn i{ display:block; width:100%; height:100%; border-radius:50%; background:#ff3b30;
+    transition:border-radius .2s ease, transform .2s ease; }
+  .rec-btn.recording i{ border-radius:22%; transform:scale(.62); }
+  .flip-btn{ width:56px; height:56px; color:#fff; font-size:32px; padding:0; }
+  .cam-msg{ position:absolute; inset:0; display:none; flex-direction:column; align-items:center;
+    justify-content:center; gap:16px; padding:34px; text-align:center; color:#fff;
+    background:rgba(0,0,0,.82); z-index:6; line-height:1.8; font-size:16.5px; }
+  .cam-msg.on{ display:flex; }
+  .cam-msg .btn{ padding:14px 34px; }
+  .cam-msg .btn-light{ color:#1c1c1e; }
+  /* ---------- 彈窗 / 提示 ---------- */
+  .modal-mask{ position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:50;
+    display:none; align-items:center; justify-content:center; padding:26px; }
+  .modal-mask.on{ display:flex; }
+  .modal{ background:var(--card); color:var(--ink); border-radius:20px; padding:24px 22px;
+    width:100%; max-width:400px; max-height:86vh; overflow-y:auto; }
+  .modal h3{ margin:0 0 10px; font-size:20px; }
+  .modal p{ margin:0 0 18px; color:var(--sub); line-height:1.75; font-size:15.5px;
+    white-space:pre-line; }
+  .modal .m-btns{ display:flex; flex-direction:column; gap:10px; }
+  .modal video{ width:100%; border-radius:14px; background:#000; margin-bottom:16px;
+    max-height:52vh; }
+  #toast{ position:fixed; left:50%; bottom:calc(96px + var(--bottom-pad));
+    transform:translateX(-50%) translateY(16px); background:rgba(28,28,30,.92); color:#fff;
+    padding:12px 24px; border-radius:999px; font-size:15.5px; opacity:0; pointer-events:none;
+    transition:opacity .25s ease, transform .25s ease; z-index:60; max-width:88vw;
+    text-align:center; line-height:1.5; }
+  #toast.on{ opacity:1; transform:translateX(-50%) translateY(0); }
 </style>
 </head>
-<body>
-<main>
-  <header>
-    <h1>前鏡頭 60 幀測試</h1>
-    <span class="ver">v5</span>
-  </header>
-  <p class="lede">v4 硬要求 60 被瀏覽器直接拒絕，這一版換<strong>三招</strong>探測前鏡頭
-    <strong>60fps</strong>：①先以軟要求開 1080p，再用 applyConstraints 硬改成 exact 60；
-    ②降到 480p 硬要求 exact 60；③列出所有鏡頭，逐顆以 deviceId＋exact 60 試開 720p。
-    每招實測 3 秒、結果一行，最後總結哪招拿到 55fps 以上。
-    建議 <strong>Chrome 和 Firefox 各開一次</strong>對照。不錄影、不上傳，全部在這支手機上跑。</p>
-
-  <section class="perm" id="permPanel" aria-live="polite">
-    <h2 id="permTitle">相機權限被關住了，先打開它</h2>
-    <p class="why" id="permWhy">這個網站之前被設成「不允許」用相機，所以瀏覽器不會再跳出來問。
-      不用去翻手機設定，照下面四步做，半分鐘就好：</p>
-    <div class="addrbar" aria-hidden="true">
-      <span class="lock">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-          <rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
-        </svg>
-      </span>
-      <span class="addr">網址列在這裡</span>
-      <span class="tap">← 點這個鎖頭</span>
+<body data-bg="gray">
+<!-- 稿件庫 -->
+<section id="view-library" class="view active">
+  <div class="lib-head">
+    <div class="lib-top">
+      <button class="batch-x" id="batchExit" aria-label="離開批量模式">✕</button>
+      <span class="app-name">看 著 拍</span>
+      <button class="gear-btn" id="openSettings">⚙ 設定</button>
+      <button class="select-all" id="selectAll">全選</button>
     </div>
-    <ol id="permSteps">
-      <li>點瀏覽器<b>網址列左邊的鎖頭圖示</b>（就是上面紅圈那個）</li>
-      <li>點「<b>權限</b>」</li>
-      <li>找到「<b>相機</b>」，把它改成「<b>允許</b>」</li>
-      <li>回到這一頁，按下面紅色按鈕</li>
-    </ol>
-    <button id="permRetryBtn" type="button">我開好了，重新測試</button>
-    <p id="permNote">看起來還沒開好。請照上面步驟再確認一次，改好再按上面的按鈕；還是不行就往下看「診斷資訊」，或複製結果給開發者。</p>
-    <p class="fallback" id="permFallback">如果點鎖頭後<b>找不到「相機」</b>：點 Chrome 右上角的
-      <b>⋮</b> → <b>設定</b> → <b>網站設定</b> → <b>相機</b>，
-      確認最上面不是「不允許」，並把「已封鎖」清單裡的這個網站改成允許，再回來按上面的按鈕。</p>
-  </section>
-
-  <div class="stage" id="stage">
-    <video id="preview" playsinline muted autoplay></video>
-    <div class="stage-empty" id="stageEmpty">
-      <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
-        <circle cx="12" cy="13" r="4"/>
-      </svg>
-      <p>按下面「開始測試」，<br>瀏覽器會問要不要開啟前鏡頭</p>
+    <h1 class="lib-title" id="libTitle">我的稿件</h1>
+    <div class="search-wrap">
+      <span class="search-ico">🔍</span>
+      <input id="searchInput" type="search" placeholder="搜尋標題或內文" autocomplete="off" />
     </div>
-    <span class="badge" id="badgeRes"></span>
-    <span class="badge" id="badgeFps"></span>
-    <span class="badge stage-note" id="badgeNote"></span>
-    <div class="progress" id="progress"><i id="progressBar"></i></div>
   </div>
+  <div id="cardList"></div>
+  <button id="fab" aria-label="新增稿件">＋</button>
+  <button id="batchDelete" disabled>刪除</button>
+</section>
 
-  <div class="controls">
-    <button id="startBtn" type="button">開始測試</button>
-    <p id="status" role="status" aria-live="polite"></p>
-    <p class="hint">測試時請把手機拿穩、對著亮一點的地方，畫面太暗時有些手機會自動降幀率。</p>
+<!-- 編輯頁 -->
+<section id="view-editor" class="view">
+  <div class="back-row">
+    <button class="back-btn" id="editorBack"><span class="arrow">⬅</span>稿件庫</button>
   </div>
+  <div class="title-box"><input id="titleInput" type="text" placeholder="標題" autocomplete="off" /></div>
+  <div class="body-box"><textarea id="bodyInput" placeholder="把稿子貼進來，或直接打字…"></textarea></div>
+  <div class="editor-foot">
+    <div class="paste-row">
+      <span>貼上時第一行當標題</span>
+      <button class="switch on" id="pasteSwitch" aria-label="貼上時第一行當標題開關"></button>
+    </div>
+    <div class="foot-btns">
+      <button class="btn btn-light" id="saveBtn">儲存</button>
+      <button class="btn btn-dark" id="openCameraBtn">用這篇開相機</button>
+    </div>
+    <button class="btn btn-danger" id="deleteBtn">刪除這篇</button>
+  </div>
+</section>
 
-  <section class="probes" id="probeList" aria-label="探測結果"></section>
+<!-- 設定頁 -->
+<section id="view-settings" class="view">
+  <div class="back-row">
+    <button class="back-btn" id="settingsBack"><span class="arrow">⬅</span>稿件庫</button>
+  </div>
+  <h1 class="page-title">設定</h1>
+  <div class="set-scroll">
+    <div class="set-card">
+      <h3>介面顏色</h3>
+      <div class="set-label">背景</div>
+      <div class="seg" id="bgSeg">
+        <button data-bg="white">白色</button>
+        <button data-bg="gray">灰色</button>
+        <button data-bg="dark">深色</button>
+      </div>
+      <div class="set-label">主題色</div>
+      <div class="swatches" id="swatches"></div>
+    </div>
+    <div class="set-card">
+      <h3>聽到的字顯示成</h3>
+      <p class="hint">語音跟讀時，提詞框下方顯示你念到的字。</p>
+      <div class="seg" id="langSeg">
+        <button data-lang="hant">繁體字</button>
+        <button data-lang="hans">簡體字</button>
+      </div>
+    </div>
+    <div class="set-card">
+      <h3>跟讀靈敏度</h3>
+      <p class="hint">念得不太準的時候，稿子跟不跟得上。</p>
+      <div class="seg" id="sensSeg">
+        <button data-sens="70">嚴格</button>
+        <button data-sens="60">標準</button>
+        <button data-sens="50">寬鬆</button>
+      </div>
+    </div>
+    <button class="wide-btn" id="checkCamBtn">檢查手機鏡頭</button>
+    <div class="version">看著拍網頁版 v1</div>
+  </div>
+</section>
 
-  <section class="verdict" id="verdict" aria-live="polite"></section>
-  <button id="copyBtn" type="button">複製結果（貼給開發者看）</button>
+<!-- 相機頁 -->
+<section id="view-camera" class="view">
+  <div class="cam-top">
+    <button class="cam-back" id="camBack" aria-label="返回">⬅</button>
+    <span class="cam-ctl">格線 <button class="switch" id="gridSwitch" aria-label="格線開關"></button></span>
+    <span class="cam-ctl">提詞 <button class="switch on" id="promptSwitch" aria-label="提詞開關"></button></span>
+    <button class="res-btn" id="resBtn">1080 · 流暢</button>
+  </div>
+  <div class="stage-wrap">
+    <div class="stage" id="stage">
+      <video id="camVideo" autoplay playsinline muted></video>
+      <div class="grid-lines" id="gridLines"><i></i><i></i><i></i><i></i></div>
+      <div class="focus-box" id="focusBox"></div>
+      <div class="rec-badge" id="recBadge"><i></i><span id="recTime">00:00</span></div>
+      <div class="prompter on" id="prompter">
+        <div class="prompter-bar" id="prompterBar">
+          <button class="p-btn" id="fontDown">A−</button>
+          <button class="p-btn" id="fontUp">A＋</button>
+          <span class="grip">⠿ 上下拖</span>
+          <button class="p-btn" id="followBtn">跟讀 🎙</button>
+        </div>
+        <div class="speed-row">
+          <button class="p-btn" id="fixedBtn">定速 ▶</button>
+          <button class="p-btn" id="speedDown" aria-label="定速變慢">慢－</button>
+          <span class="speed-val" id="speedVal">3.5 字/秒</span>
+          <button class="p-btn" id="speedUp" aria-label="定速變快">快＋</button>
+        </div>
+        <div class="prompter-text" id="prompterText"></div>
+        <div class="heard" id="heardText"></div>
+        <div class="prompter-resize" id="prompterResize" aria-label="拖曳調整提詞視窗大小">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="2" stroke-linecap="round">
+            <path d="M4 16 L16 4"/><path d="M9 16 L16 9"/><path d="M14 16 L16 14"/>
+          </svg>
+        </div>
+      </div>
+      <div class="precheck" id="precheck">拍前檢查：開啟飛航模式 · 確認電量充足 · 確認儲存空間充足</div>
+      <div class="cam-msg" id="camMsg">
+        <div id="camMsgText"></div>
+        <button class="btn btn-dark" id="camRetry">再試一次</button>
+        <button class="btn btn-light" id="camMsgBack">回稿件庫</button>
+      </div>
+    </div>
+  </div>
+  <div class="cam-bottom">
+    <button class="album-btn" id="albumBtn">相簿</button>
+    <button class="rec-btn" id="recBtn" aria-label="錄影"><i></i></button>
+    <button class="flip-btn" id="flipBtn" aria-label="翻轉鏡頭">📷</button>
+  </div>
+</section>
 
-  <footer>
-    診斷資訊（開不了相機時看這裡，或複製結果給開發者）：
-    <div class="ua" id="diagBox">讀取中…</div>
-    瀏覽器資訊（回報問題時附上這段）：
-    <div class="ua" id="ua"></div>
-  </footer>
-</main>
-
+<div class="modal-mask" id="modalMask">
+  <div class="modal" id="modalBox"></div>
+</div>
+<div id="toast"></div>
 <script>
 (function(){
-  "use strict";
-  var VERSION = "v5";
-  var MEASURE_MS = 3000;      // 實測 3 秒
-  var WARMUP_MS  = 700;       // 開鏡頭後先暖機，不計入
-  var PASS_FPS   = 55;        // 實測 ≥55 算達到 60 幀等級（實際常顯示 59.x）
+"use strict";
+var $ = function(id){ return document.getElementById(id); };
+var LS_SCRIPTS = "kanzhu_scripts_v1", LS_SETTINGS = "kanzhu_settings_v1";
 
-  var video = document.getElementById("preview");
-  var stageEmpty = document.getElementById("stageEmpty");
-  var badgeRes = document.getElementById("badgeRes");
-  var badgeFps = document.getElementById("badgeFps");
-  var badgeNote = document.getElementById("badgeNote");
-  var progress = document.getElementById("progress");
-  var progressBar = document.getElementById("progressBar");
-  var startBtn = document.getElementById("startBtn");
-  var statusEl = document.getElementById("status");
-  var verdictEl = document.getElementById("verdict");
-  var copyBtn = document.getElementById("copyBtn");
-  var permPanel = document.getElementById("permPanel");
-  var permRetryBtn = document.getElementById("permRetryBtn");
-  var permNote = document.getElementById("permNote");
-  document.getElementById("ua").textContent = navigator.userAgent;
+var THEMES = [
+  ["深綠","#1e4636"],["薄荷","#1f9d74"],["天空藍","#2b7bbb"],["海軍藍","#1f3360"],
+  ["葡萄紫","#6d4fa1"],["櫻花粉","#d15f83"],["磚紅","#c1442e"],["金黃","#f5c518"],
+  ["咖啡","#7a4a21"],["水泥灰","#5c5c5e"],["純黑","#111111"],["白色","#ffffff"]
+];
+var settings = { bg:"gray", theme:"#f5c518", lang:"hant", sens:60, pasteTitle:true,
+                 grid:false, fontSize:30, promptW:0, promptH:0, speed:3.5 };
+try {
+  var saved = JSON.parse(localStorage.getItem(LS_SETTINGS) || "null");
+  if (saved) for (var k in saved) settings[k] = saved[k];
+} catch(e){}
+function saveSettings(){ try{ localStorage.setItem(LS_SETTINGS, JSON.stringify(settings)); }catch(e){} }
 
-  var isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-              (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  var currentStream = null;
-  var lastReport = "";
-  var permState = null;   // granted / prompt / denied / null（查不到）
-  var testing = false;
-  var testedOnce = false;
+var scripts = null;
+try { scripts = JSON.parse(localStorage.getItem(LS_SCRIPTS) || "null"); } catch(e){}
+if (!scripts) {
+  scripts = [{
+    id: "seed1", title: "我的第一支口播影片",
+    body: "大家好，今天想跟大家分享一個我自己一直在用的小習慣。\n\n每天早上起床，我會先喝一杯溫水，再花五分鐘想一想今天最重要的三件事。聽起來很簡單，但堅持下來之後，我發現整天的節奏都變穩了。\n\n如果你也常常覺得忙了一整天，卻不知道自己在忙什麼，不妨從明天早上開始試試看。\n\n你有什麼自己的小習慣嗎？留言告訴我，我們一起交流。",
+    updated: Date.now()
+  }];
+  persistScripts();
+}
+function persistScripts(){ try{ localStorage.setItem(LS_SCRIPTS, JSON.stringify(scripts)); }catch(e){} }
+function findScript(id){ for (var i=0;i<scripts.length;i++) if (scripts[i].id===id) return scripts[i]; return null; }
+function esc(s){ return String(s||"").replace(/[&<>"']/g, function(c){
+  return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
 
-  function setStatus(t){ statusEl.textContent = t || ""; }
-  function fmt(n, d){ return (n == null || isNaN(n)) ? "—" : Number(n).toFixed(d == null ? 1 : d); }
+var toastTimer = null;
+function toast(msg){
+  var t = $("toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ t.classList.remove("on"); }, 2600);
+}
 
-  /* ---- 自我診斷 ----
-     「網站設定顯示可以要求相機、按開始還是不行」有三種不同原因，開法完全不同：
-     A. 頁面被包在外框（iframe）裡、外框沒放行相機 → 改任何設定都沒用，不跳詢問直接拒絕
-     B. 這個網站被單獨封鎖（全域開關開著也一樣）→ 要去已封鎖清單找本站網域改允許
-     C. Chrome App 本身的相機權限被手機系統關掉 → 網站設定看起來正常，但永遠問不出口
-     所以頁面先把這幾項查清楚，再依原因給步驟，不讓使用者瞎找。 */
-  var diag = {
-    host: location.hostname || "（無網域）",
-    iframe: window.self !== window.top,
-    policyCamera: null,           // 外框有沒有放行相機：true/false/null=查不到
-    secure: !!window.isSecureContext,
-    lastError: "",
-    videoInputs: null
+/* ---------- 彈窗 ---------- */
+var modalMask = $("modalMask"), modalBox = $("modalBox");
+function closeModal(){ modalMask.classList.remove("on"); modalBox.innerHTML = ""; }
+modalMask.addEventListener("click", function(e){ if (e.target === modalMask) closeModal(); });
+function showModal(title, text, buttons){
+  modalBox.innerHTML = "<h3>" + esc(title) + "</h3>" + (text ? "<p>" + esc(text) + "</p>" : "") +
+    '<div class="m-btns"></div>';
+  var wrap = modalBox.querySelector(".m-btns");
+  buttons.forEach(function(b){
+    var btn = document.createElement("button");
+    btn.className = "btn " + (b.cls || "btn-light");
+    btn.textContent = b.label;
+    btn.onclick = function(){ if (b.keep !== true) closeModal(); if (b.fn) b.fn(); };
+    wrap.appendChild(btn);
+  });
+  modalMask.classList.add("on");
+}
+
+/* ---------- 畫面切換 ---------- */
+function showView(name){
+  ["library","editor","settings","camera"].forEach(function(v){
+    $("view-" + v).classList.toggle("active", v === name);
+  });
+}
+
+/* ---------- 稿件庫 ---------- */
+var batchMode = false, selected = {};
+function filteredScripts(){
+  var q = $("searchInput").value.trim().toLowerCase();
+  var list = scripts.slice().sort(function(a,b){ return b.updated - a.updated; });
+  if (!q) return list;
+  return list.filter(function(s){
+    return (s.title + "\n" + s.body).toLowerCase().indexOf(q) >= 0;
+  });
+}
+function highlight(text, q){
+  if (!q) return esc(text);
+  var low = text.toLowerCase(), out = "", i = 0, idx;
+  while ((idx = low.indexOf(q, i)) >= 0) {
+    out += esc(text.slice(i, idx)) + "<mark>" + esc(text.slice(idx, idx + q.length)) + "</mark>";
+    i = idx + q.length;
+  }
+  return out + esc(text.slice(i));
+}
+function snippet(body, q){
+  var flat = body.replace(/\s+/g, " ").trim();
+  if (!q) return flat;
+  var idx = flat.toLowerCase().indexOf(q);
+  if (idx < 0) return flat;
+  var start = Math.max(0, idx - 18);
+  return (start > 0 ? "…" : "") + flat.slice(start, idx + q.length + 60);
+}
+function fmtDate(ts){
+  var d = new Date(ts), p = function(n){ return (n<10?"0":"") + n; };
+  return d.getFullYear() + "/" + p(d.getMonth()+1) + "/" + p(d.getDate()) +
+         " " + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+function renderLibrary(){
+  var q = $("searchInput").value.trim().toLowerCase();
+  var list = filteredScripts(), box = $("cardList");
+  box.innerHTML = "";
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">' + (q
+      ? "找不到含有「" + esc(q) + "」的稿件<br>換個關鍵字試試"
+      : "還沒有稿件<br>點右下角 ＋ 新增第一篇") + "</div>";
+  }
+  list.forEach(function(s){
+    var card = document.createElement("div");
+    card.className = "card" + (selected[s.id] ? " selected" : "");
+    card.innerHTML = "<h3>" + highlight(s.title || "（未命名）", q) + "</h3>" +
+      "<p>" + highlight(snippet(s.body, q), q) + "</p>" +
+      '<div class="date">' + fmtDate(s.updated) + "</div>" +
+      '<span class="check">' + (selected[s.id] ? "✓" : "") + "</span>";
+    var pressTimer = null, longPressed = false;
+    card.addEventListener("pointerdown", function(){
+      longPressed = false;
+      pressTimer = setTimeout(function(){
+        longPressed = true;
+        if (!batchMode) enterBatch();
+        toggleSelect(s.id);
+        if (navigator.vibrate) navigator.vibrate(30);
+      }, 500);
+    });
+    ["pointerup","pointerleave","pointercancel","pointermove"].forEach(function(ev){
+      card.addEventListener(ev, function(){ clearTimeout(pressTimer); });
+    });
+    card.addEventListener("click", function(){
+      if (longPressed) { longPressed = false; return; }
+      if (batchMode) { toggleSelect(s.id); return; }
+      openEditor(s.id, null);
+    });
+    card.addEventListener("contextmenu", function(e){ e.preventDefault(); });
+    box.appendChild(card);
+  });
+  updateBatchUI();
+}
+function enterBatch(){ batchMode = true; document.body.classList.add("batch"); }
+function exitBatch(){
+  batchMode = false; selected = {};
+  document.body.classList.remove("batch");
+  renderLibrary();
+}
+function toggleSelect(id){
+  if (selected[id]) delete selected[id]; else selected[id] = true;
+  renderLibrary();
+}
+function updateBatchUI(){
+  if (!batchMode) { $("libTitle").textContent = "我的稿件"; return; }
+  var n = Object.keys(selected).length;
+  $("libTitle").textContent = "已選擇 " + n + " 項";
+  var del = $("batchDelete");
+  del.disabled = n === 0;
+  del.textContent = n ? "刪除（" + n + "）" : "刪除";
+}
+$("searchInput").addEventListener("input", renderLibrary);
+$("batchExit").onclick = exitBatch;
+$("selectAll").onclick = function(){
+  var list = filteredScripts();
+  var allSel = list.length && list.every(function(s){ return selected[s.id]; });
+  list.forEach(function(s){ if (allSel) delete selected[s.id]; else selected[s.id] = true; });
+  renderLibrary();
+};
+$("batchDelete").onclick = function(){
+  var ids = Object.keys(selected);
+  if (!ids.length) return;
+  showModal("刪除 " + ids.length + " 篇稿件？", "刪掉就找不回來了，確定要刪嗎？", [
+    { label:"確定刪除", cls:"btn-danger", fn:function(){
+        scripts = scripts.filter(function(s){ return !selected[s.id]; });
+        persistScripts(); exitBatch(); toast("已刪除");
+      }},
+    { label:"取消" }
+  ]);
+};
+$("fab").onclick = function(e){
+  var r = $("fab").getBoundingClientRect();
+  openEditor(null, { x: r.left + r.width/2, y: r.top + r.height/2 });
+};
+
+/* ---------- 編輯頁 ---------- */
+var editingId = null, origTitle = "", origBody = "";
+function openEditor(id, fromPoint){
+  editingId = id;
+  var s = id ? findScript(id) : null;
+  origTitle = s ? s.title : ""; origBody = s ? s.body : "";
+  $("titleInput").value = origTitle;
+  $("bodyInput").value = origBody;
+  $("deleteBtn").style.display = s ? "" : "none";
+  var view = $("view-editor");
+  showView("editor");
+  if (fromPoint) {
+    var maxR = Math.hypot(Math.max(fromPoint.x, innerWidth - fromPoint.x),
+                          Math.max(fromPoint.y, innerHeight - fromPoint.y));
+    view.classList.remove("revealing");
+    view.style.clipPath = "circle(30px at " + fromPoint.x + "px " + fromPoint.y + "px)";
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){
+      view.classList.add("revealing");
+      view.style.clipPath = "circle(" + maxR + "px at " + fromPoint.x + "px " + fromPoint.y + "px)";
+      setTimeout(function(){ view.style.clipPath = ""; view.classList.remove("revealing"); }, 480);
+    });});
+  }
+  if (!s) setTimeout(function(){ $("bodyInput").focus(); }, fromPoint ? 460 : 60);
+}
+function isDirty(){
+  return $("titleInput").value !== origTitle || $("bodyInput").value !== origBody;
+}
+function saveCurrent(silent){
+  var title = $("titleInput").value.trim(), body = $("bodyInput").value;
+  if (!title && !body.trim()) { if (!silent) toast("空白稿件不儲存"); return null; }
+  if (!title) title = body.trim().split("\n")[0].slice(0, 40);
+  var s = editingId ? findScript(editingId) : null;
+  if (s) { s.title = title; s.body = body; s.updated = Date.now(); }
+  else {
+    s = { id: "s" + Date.now() + Math.floor(Math.random()*999),
+          title: title, body: body, updated: Date.now() };
+    scripts.push(s); editingId = s.id;
+    $("deleteBtn").style.display = "";
+  }
+  $("titleInput").value = title;
+  origTitle = title; origBody = body;
+  persistScripts();
+  if (!silent) toast("已儲存");
+  return s;
+}
+$("saveBtn").onclick = function(){ saveCurrent(false); };
+$("editorBack").onclick = function(){
+  if (!isDirty()) { showView("library"); renderLibrary(); return; }
+  showModal("是否儲存？", "這篇稿件有改動，還沒儲存。", [
+    { label:"儲存", cls:"btn-dark", fn:function(){
+        saveCurrent(true); showView("library"); renderLibrary();
+      }},
+    { label:"不儲存", cls:"btn-danger", fn:function(){
+        showView("library"); renderLibrary();
+      }},
+    { label:"取消" }
+  ]);
+};
+$("deleteBtn").onclick = function(){
+  if (!editingId) return;
+  showModal("刪除這篇？", "刪掉就找不回來了，確定要刪嗎？", [
+    { label:"確定刪除", cls:"btn-danger", fn:function(){
+        scripts = scripts.filter(function(s){ return s.id !== editingId; });
+        persistScripts(); showView("library"); renderLibrary(); toast("已刪除");
+      }},
+    { label:"取消" }
+  ]);
+};
+$("pasteSwitch").onclick = function(){
+  settings.pasteTitle = !settings.pasteTitle;
+  saveSettings(); applySettings();
+};
+$("bodyInput").addEventListener("paste", function(e){
+  if (!settings.pasteTitle) return;
+  if ($("bodyInput").value.trim() !== "") return;
+  var text = (e.clipboardData || window.clipboardData).getData("text");
+  if (!text) return;
+  var lines = text.split(/\r?\n/);
+  while (lines.length && lines[0].trim() === "") lines.shift();
+  if (lines.length < 2) return;
+  var first = lines[0].trim();
+  if (first.length > 40) return;
+  e.preventDefault();
+  var rest = lines.slice(1);
+  while (rest.length && rest[0].trim() === "") rest.shift();
+  if ($("titleInput").value.trim() === "") $("titleInput").value = first;
+  else rest = [first, ""].concat(rest);
+  $("bodyInput").value = rest.join("\n");
+  toast("第一行已抽去當標題");
+});
+
+/* ---------- 設定頁 ---------- */
+function applySettings(){
+  document.body.setAttribute("data-bg", settings.bg);
+  document.documentElement.style.setProperty("--accent", settings.theme);
+  $("pasteSwitch").classList.toggle("on", !!settings.pasteTitle);
+  document.querySelectorAll("#bgSeg button").forEach(function(b){
+    b.classList.toggle("sel-outline", b.dataset.bg === settings.bg);
+  });
+  document.querySelectorAll("#langSeg button").forEach(function(b){
+    b.classList.toggle("sel", b.dataset.lang === settings.lang);
+  });
+  document.querySelectorAll("#sensSeg button").forEach(function(b){
+    b.classList.toggle("sel", Number(b.dataset.sens) === Number(settings.sens));
+  });
+  document.querySelectorAll("#swatches .swatch").forEach(function(el){
+    el.classList.toggle("sel", el.dataset.color === settings.theme);
+  });
+  $("gridSwitch").classList.toggle("on", !!settings.grid);
+  $("gridLines").classList.toggle("on", !!settings.grid);
+  $("prompterText").style.fontSize = settings.fontSize + "px";
+  var sp = Math.min(10, Math.max(1, Number(settings.speed) || 3.5));
+  settings.speed = sp;
+  $("speedVal").textContent = (Math.round(sp * 10) / 10) + " 字/秒";
+}
+THEMES.forEach(function(t){
+  var el = document.createElement("button");
+  el.className = "swatch"; el.dataset.color = t[1];
+  el.innerHTML = '<span class="dot" style="background:' + t[1] + '"></span>' + t[0];
+  el.onclick = function(){ settings.theme = t[1]; saveSettings(); applySettings(); };
+  $("swatches").appendChild(el);
+});
+document.querySelectorAll("#bgSeg button").forEach(function(b){
+  b.onclick = function(){ settings.bg = b.dataset.bg; saveSettings(); applySettings(); };
+});
+document.querySelectorAll("#langSeg button").forEach(function(b){
+  b.onclick = function(){ settings.lang = b.dataset.lang; saveSettings(); applySettings(); };
+});
+document.querySelectorAll("#sensSeg button").forEach(function(b){
+  b.onclick = function(){ settings.sens = Number(b.dataset.sens); saveSettings(); applySettings(); };
+});
+$("openSettings").onclick = function(){ showView("settings"); };
+$("settingsBack").onclick = function(){ showView("library"); renderLibrary(); };
+$("checkCamBtn").onclick = function(){
+  var lines = [];
+  lines.push("相機功能：" + (navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? "支援" : "不支援（請用 Chrome / Safari 開啟）"));
+  lines.push("錄影存檔：" + (window.MediaRecorder ? "支援" : "不支援（此瀏覽器無法錄影存檔）"));
+  lines.push("語音跟讀：" + ((window.SpeechRecognition || window.webkitSpeechRecognition) ? "支援" : "不支援（請用手機的 Chrome 開）"));
+  function show(extra){
+    showModal("檢查手機鏡頭", lines.concat(extra || []).join("\n"), [{ label:"好", cls:"btn-dark" }]);
+  }
+  if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+    navigator.mediaDevices.enumerateDevices().then(function(devs){
+      var cams = devs.filter(function(d){ return d.kind === "videoinput"; });
+      var mics = devs.filter(function(d){ return d.kind === "audioinput"; });
+      show(["鏡頭數量：" + cams.length + " 顆", "麥克風數量：" + mics.length + " 支",
+            cams.length && !cams[0].label ? "（開過相機授權後會顯示鏡頭名稱）" : ""]);
+    }).catch(function(){ show(); });
+  } else show();
+};
+
+/* ---------- 簡繁對照（跟讀比對與顯示用） ---------- */
+var S2T_PAIRS = "这這个個为為们們国國时時来來对對说說过過还還进進现現发發后後里裡点點开開关關让讓给給么麼没沒应應实實经經产產业業动動长長门門问問题題间間听聽见見话話语語读讀写寫学學习習书書记記认認识識讲講谁誰谢謝请請课課试試该該变變爱愛图圖圆圓团團园園医醫华華单單卖賣卢盧卫衛却卻厂廠厅廳历歷压壓参參双雙叶葉号號叹嘆吓嚇吗嗎启啟员員响響哑啞唤喚喜喜喝喝丧喪乔喬营營喷噴喻喻楼樓欢歡乐樂气氣车車马馬龙龍云雲风風电電话話视視频頻录錄摄攝镜鏡头頭脸臉妆妝";
+var S2T = {}, T2S = {};
+for (var pi = 0; pi + 1 < S2T_PAIRS.length; pi += 2) {
+  S2T[S2T_PAIRS[pi]] = S2T_PAIRS[pi+1];
+  if (!T2S[S2T_PAIRS[pi+1]]) T2S[S2T_PAIRS[pi+1]] = S2T_PAIRS[pi];
+}
+function toHant(s){ return String(s).split("").map(function(c){ return S2T[c] || c; }).join(""); }
+function toHans(s){ return String(s).split("").map(function(c){ return T2S[c] || c; }).join(""); }
+function normalize(s){
+  return toHant(String(s)).replace(/[\s，。、；：？！·…—「」『』（）()《》〈〉""''.,!?;:：]/g, "");
+}
+
+/* ---------- 相機 ---------- */
+var RES_MODES = [
+  { label:"1080 · 流暢", w:1080, h:1920, fps:60 },
+  { label:"1080 · 30",   w:1080, h:1920, fps:30 },
+  { label:"720 · 流暢",  w:720,  h:1280, fps:60 },
+  { label:"720 · 30",    w:720,  h:1280, fps:30 }
+];
+var camStream = null, facing = "user", resIdx = 0, camScript = null;
+var recorder = null, recChunks = [], recStart = 0, recTimer = null;
+var lastVideoUrl = null, lastVideoExt = "mp4";
+
+function camError(msg){
+  $("camMsgText").textContent = msg;
+  $("camMsg").classList.add("on");
+}
+function stopStream(){
+  if (camStream) { camStream.getTracks().forEach(function(t){ t.stop(); }); camStream = null; }
+  $("camVideo").srcObject = null;
+}
+function startStream(){
+  $("camMsg").classList.remove("on");
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    camError("這個瀏覽器不支援開相機。請用手機的 Chrome 或 Safari 開這個連結再試。");
+    return;
+  }
+  stopStream();
+  var m = RES_MODES[resIdx];
+  var constraints = {
+    video: { facingMode: facing, width:{ideal:m.w}, height:{ideal:m.h},
+             frameRate:{ideal:m.fps} },
+    audio: { echoCancellation:true, noiseSuppression:true }
   };
-  try{
-    var pp = document.permissionsPolicy || document.featurePolicy;
-    if (pp && pp.allowsFeature) diag.policyCamera = pp.allowsFeature("camera");
-  }catch(e){}
-  function diagLines(){
-    function yn(v){ return v === null ? "查不到" : (v ? "是" : "否"); }
-    var lines = [
-      "本站網域：" + diag.host,
-      "相機權限狀態：" + (permState || "查不到") +
-        (permState === "prompt" ? "（應該會跳詢問）" :
-         permState === "granted" ? "（已允許）" :
-         permState === "denied" ? "（已被封鎖，不會再問）" : ""),
-      "被包在外框裡：" + yn(diag.iframe),
-      "外框放行相機：" + yn(diag.policyCamera),
-      "安全連線：" + yn(diag.secure)
-    ];
-    if (diag.videoInputs !== null) lines.push("看得到的鏡頭數：" + diag.videoInputs);
-    if (diag.lastError) lines.push("上次錯誤：" + diag.lastError);
-    return lines;
-  }
-  function renderDiag(){
-    document.getElementById("diagBox").textContent = diagLines().join("\n");
-    document.getElementById("diagBox").style.whiteSpace = "pre-wrap";
-  }
-
-  /* 依原因換上方說明面板的內容（A 外框擋 / B 本站被封鎖 / C Chrome App 權限被系統關） */
-  function setPermContent(cause){
-    if (isIOS) return;   // iOS 用頁面原本的 Safari 步驟
-    var title = document.getElementById("permTitle");
-    var why = document.getElementById("permWhy");
-    var steps = document.getElementById("permSteps");
-    var fb = document.getElementById("permFallback");
-    if (cause === "frame-blocked"){
-      title.textContent = "相機被外框擋住了，改設定沒用";
-      why.innerHTML = "這一頁現在被包在另一個頁面（外框）裡面，外框沒有放行相機，" +
-        "所以瀏覽器連問都不問就直接拒絕——你去網站設定看到「可以要求使用相機」是真的，" +
-        "但那一層管不到外框。請照下面換個開法：";
-      steps.innerHTML =
-        "<li>把這個頁面的<b>連結複製起來</b></li>" +
-        "<li>自己打開 <b>Chrome</b>，把連結<b>貼到網址列</b>開啟（不要從其他 App 裡點開）</li>" +
-        "<li>按「開始測試」，跳出詢問選「<b>允許</b>」</li>" +
-        "<li>如果直接貼網址還是這樣，按下面「複製結果」把診斷貼給開發者，是外框那邊要放行</li>";
-      fb.innerHTML = "在 Muse App 裡面開這一頁，相機開得起來，但幀率會被鎖在 30，" +
-        "只能確認鏡頭能開、測不出 60 幀。";
-    } else if (cause === "app-permission"){
-      title.textContent = "網站設定沒問題，卡在 Chrome 本身";
-      why.innerHTML = "你查到的「網站可以要求使用相機」是開的，沒錯；但瀏覽器回報這個網站" +
-        "並沒有被封鎖，卻還是直接拒絕、不跳詢問。這通常是 <b>Chrome App 本身的相機權限</b>" +
-        "被手機系統關掉了，網站再怎麼要求都問不出口。照下面開：";
-      steps.innerHTML =
-        "<li>打開手機「<b>設定</b>」→「<b>應用管理</b>」（小米叫「應用程式」）→ 找到 <b>Chrome</b></li>" +
-        "<li>點「<b>權限管理</b>」→「<b>相機</b>」→ 改成「<b>允許</b>」</li>" +
-        "<li>順便確認 Chrome 的「<b>網站設定 → 相機 → 已封鎖</b>」清單裡沒有 <b>" + diag.host + "</b>，有就點進去改允許</li>" +
-        "<li>回到這一頁，按下面紅色按鈕</li>";
-      fb.innerHTML = "如果 Chrome 的相機權限本來就是允許的：把相機、視訊通話等 App 全關掉再試；" +
-        "還是不行就按下面「複製結果」把診斷貼給開發者。";
-    } else {   /* site-blocked */
-      title.textContent = "這個網站被單獨封鎖了";
-      why.innerHTML = "網站設定裡的「可以要求使用相機」是全域開關，開著沒錯；" +
-        "但<b>這個網站（" + diag.host + "）被單獨設成了不允許</b>，所以瀏覽器不再跳詢問。" +
-        "照下面四步把本站改成允許，半分鐘就好：";
-      steps.innerHTML =
-        "<li>點瀏覽器<b>網址列左邊的鎖頭圖示</b>（就是上面紅圈那個）</li>" +
-        "<li>點「<b>權限</b>」</li>" +
-        "<li>找到「<b>相機</b>」，把它改成「<b>允許</b>」</li>" +
-        "<li>回到這一頁，按下面紅色按鈕</li>";
-      fb.innerHTML = "如果點鎖頭後<b>找不到「相機」</b>：點 Chrome 右上角的 <b>⋮</b> → <b>設定</b> → " +
-        "<b>網站設定</b> → <b>相機</b>，在「已封鎖」清單裡找 <b>" + diag.host + "</b>，" +
-        "點進去改成允許，再回來按上面的按鈕。";
-    }
-  }
-
-  /* ---- 相機權限狀態 ----
-     網頁沒辦法強迫瀏覽器跳詢問：被封鎖過的網站，Chrome 就不再問。
-     所以進頁先查狀態，被封鎖就直接把開法步驟秀在頁面上。 */
-  function applyPermState(state){
-    permState = state;
-    renderDiag();
-    if (state === "denied"){
-      setPermContent("site-blocked");
-      permPanel.classList.add("show");
-      if (!testing){
-        startBtn.textContent = "開始測試";
-        setStatus("相機權限被關住了，照上面步驟打開就可以測。");
-      }
+  navigator.mediaDevices.getUserMedia(constraints).then(function(stream){
+    camStream = stream;
+    var v = $("camVideo");
+    v.srcObject = stream;
+    v.classList.toggle("mirror", facing === "user");
+    v.play().catch(function(){});
+  }).catch(function(err){
+    if (err && (err.name === "OverconstrainedError" || err.name === "NotFoundError")) {
+      navigator.mediaDevices.getUserMedia({ video:{ facingMode:facing }, audio:true })
+        .then(function(stream){
+          camStream = stream;
+          var v = $("camVideo"); v.srcObject = stream;
+          v.classList.toggle("mirror", facing === "user");
+          v.play().catch(function(){});
+          toast("這支手機不支援目前畫質，已自動調整");
+        }).catch(function(){ camError("找不到可用的鏡頭，請確認手機鏡頭沒有被其他 App 占用。"); });
+    } else if (err && (err.name === "NotAllowedError" || err.name === "SecurityError")) {
+      camError("需要相機和麥克風權限才能拍。請在瀏覽器跳出詢問時按「允許」；如果已經按了封鎖，請到瀏覽器設定裡把這個網站的相機、麥克風改成允許，再按下面再試一次。");
     } else {
-      permPanel.classList.remove("show");
-      permNote.classList.remove("show");
-      if (!testing){
-        startBtn.textContent = testedOnce ? "再測一次" : "開始測試";
-        if (!testedOnce && state === "prompt"){
-          setStatus("按「開始測試」後會跳出詢問，請選「允許」。");
-        } else if (!testedOnce && state === "granted"){
-          setStatus("相機權限已開啟，按「開始測試」就可以。");
-        }
-      }
-    }
-  }
-  function queryPermState(){
-    if (!navigator.permissions || !navigator.permissions.query){
-      return Promise.resolve(null);
-    }
-    return navigator.permissions.query({ name:"camera" }).then(function(st){
-      st.onchange = function(){ applyPermState(st.state); };
-      return st.state;
-    }).catch(function(){ return null; });
-  }
-  function showPermPanel(){
-    permPanel.classList.add("show");
-    permPanel.scrollIntoView({ behavior:"smooth", block:"start" });
-  }
-  if (isIOS){
-    document.getElementById("permSteps").innerHTML =
-      "<li>打開 iPhone 的「<b>設定</b>」App</li>" +
-      "<li>往下找到「<b>Safari</b>」，點進去</li>" +
-      "<li>找到「<b>相機</b>」，改成「<b>允許</b>」</li>" +
-      "<li>回到這一頁，按下面紅色按鈕</li>";
-    document.getElementById("permFallback").innerHTML =
-      "提醒：iPhone 的 Safari／Chrome 網頁相機基本鎖 30 幀，就算開得起來也拿不到 60。";
-  }
-  renderDiag();
-  queryPermState().then(function(state){ if (state) applyPermState(state); else renderDiag(); });
-
-  function stopStream(){
-    if (currentStream){
-      currentStream.getTracks().forEach(function(t){ try{ t.stop(); }catch(e){} });
-      currentStream = null;
-    }
-    video.srcObject = null;
-  }
-  function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
-
-  /* ---- 每招一張卡，結果一行 ---- */
-  var probeList = document.getElementById("probeList");
-  function createCard(title, req){
-    var art = document.createElement("article");
-    art.className = "card";
-    art.innerHTML =
-      '<div class="card-head"><div><h2></h2><p class="req"></p></div>' +
-      '<div class="fps-num dim" data-fps>—<small> fps</small></div></div>' +
-      '<span class="tag idle" data-tag>還沒測</span>' +
-      '<div class="rows"><span data-detail>—</span></div>';
-    art.querySelector("h2").textContent = title;
-    art.querySelector(".req").textContent = req;
-    probeList.appendChild(art);
-    return { root:art, fps:art.querySelector("[data-fps]"),
-             tag:art.querySelector("[data-tag]"), detail:art.querySelector("[data-detail]") };
-  }
-  function setCard(c, tagText, tagCls, detail, measured){
-    c.tag.textContent = tagText;
-    c.tag.className = "tag " + tagCls;
-    if (detail != null) c.detail.textContent = detail;
-    if (measured != null){
-      c.fps.innerHTML = fmt(measured) + "<small> fps</small>";
-      c.fps.classList.remove("dim");
-    }
-  }
-  function placeholderCards(){
-    probeList.innerHTML = "";
-    createCard("招 1 · 先開再硬改", "1080p ideal 60 開啟 → applyConstraints({frameRate:{exact:60}})");
-    createCard("招 2 · 480p 硬要求", "640×480 · frameRate exact 60");
-    createCard("招 3 · 逐顆鏡頭試開", "enumerateDevices 列出全部鏡頭，逐顆 deviceId exact ＋ exact 60 試開 720p（數量開測後才知道）");
-  }
-  placeholderCards();
-
-  function errText(err){
-    return (err && err.name ? err.name : "未知錯誤") +
-      (err && err.constraint ? "(" + err.constraint + ")" : "");
-  }
-  function isPermError(err){
-    return err && (err.name === "NotAllowedError" || err.name === "SecurityError");
-  }
-  function settingsOf(track){
-    try{ return (track && track.getSettings) ? track.getSettings() : {}; }
-    catch(e){ return {}; }
-  }
-  function resText(st){ return (st.width || "?") + "×" + (st.height || "?"); }
-  function fpsText(st){
-    return st.frameRate ? fmt(st.frameRate, st.frameRate % 1 ? 1 : 0) + "fps" : "未回報";
-  }
-  function attachStream(stream, label){
-    currentStream = stream;
-    permState = "granted";
-    diag.lastError = "";
-    renderDiag();
-    permPanel.classList.remove("show");
-    var st = settingsOf(stream.getVideoTracks()[0]);
-    video.srcObject = stream;
-    stageEmpty.style.display = "none";
-    badgeRes.textContent = resText(st);
-    badgeRes.classList.add("show");
-    badgeNote.textContent = label;
-    badgeNote.classList.add("show");
-    return st;
-  }
-  function detachStream(){
-    stopStream();
-    badgeRes.classList.remove("show");
-    badgeFps.classList.remove("show");
-    badgeNote.classList.remove("show");
-    progress.classList.remove("show");
-    progressBar.style.width = "0";
-  }
-
-  /* 實測幀率：優先 requestVideoFrameCallback（數相機真正送出的畫面），
-     不支援時退回 rAF（數螢幕刷新，可能高估，會在結果標明） */
-  function measureFps(onTick){
-    return new Promise(function(resolve){
-      var useRVFC = typeof video.requestVideoFrameCallback === "function";
-      var frames = 0, startT = null, lastTick = 0, done = false;
-      function finish(now){
-        if (done) return; done = true;
-        var secs = (now - startT) / 1000;
-        resolve({ fps: secs > 0 ? frames / secs : 0, frames: frames,
-                  method: useRVFC ? "逐幀實測" : "rAF（螢幕刷新）" });
-      }
-      function step(now){
-        if (done) return;
-        if (startT === null){ startT = now; }
-        frames++;
-        var elapsed = now - startT;
-        if (now - lastTick > 200){
-          lastTick = now;
-          onTick(elapsed > 300 ? frames / (elapsed / 1000) : null,
-                 Math.min(1, elapsed / MEASURE_MS));
-        }
-        if (elapsed >= MEASURE_MS){ finish(now); return; }
-        schedule();
-      }
-      function schedule(){
-        if (useRVFC) video.requestVideoFrameCallback(function(now){ step(now); });
-        else requestAnimationFrame(step);
-      }
-      schedule();
-      /* 保險：畫面卡住不送幀時，4.5 秒後強制結算，避免永遠等下去 */
-      setTimeout(function(){ if (!done){ if (startT === null) startT = performance.now() - MEASURE_MS; finish(performance.now()); } }, MEASURE_MS + 1500);
-    });
-  }
-
-  /* 已開啟的串流：暖機後實測 3 秒，回傳量測結果 */
-  async function measureAttached(label){
-    await video.play().catch(function(){});
-    setStatus(label + "：暖機中，馬上開始實測…");
-    await sleep(WARMUP_MS);
-    setStatus(label + "：實測 3 秒中，請拿穩手機…");
-    progress.classList.add("show");
-    badgeFps.classList.add("show");
-    badgeFps.innerHTML = "… <small>fps</small>";
-    var m = await measureFps(function(liveFps, ratio){
-      progressBar.style.width = (ratio * 100).toFixed(0) + "%";
-      if (liveFps) badgeFps.innerHTML = fmt(liveFps) + " <small>fps</small>";
-    });
-    progress.classList.remove("show");
-    progressBar.style.width = "0";
-    badgeFps.innerHTML = fmt(m.fps) + " <small>fps</small>";
-    return m;
-  }
-
-  /* 招 1：先以 ideal 60 開 1080p 前鏡頭，再 applyConstraints 硬改 exact 60，量實際 fps。
-     v4 開啟當下硬要求被拒；這招賭「先談好 30 再中途改」是另一條路。 */
-  async function probeApply(){
-    var title = "招 1 · 先開再硬改";
-    var c = createCard(title, "1080p ideal 60 開啟 → applyConstraints({frameRate:{exact:60}})");
-    setCard(c, "測試中…", "idle", "以 ideal 60 開啟 1080p 前鏡頭中…");
-    setStatus(title + "：開啟前鏡頭中…" + (permState === "prompt" ? "跳出詢問請選「允許」" : ""));
-    var stream;
-    try{
-      stream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{
-        facingMode:{ ideal:"user" }, width:{ ideal:1920 }, height:{ ideal:1080 },
-        frameRate:{ ideal:60 } } });
-    }catch(err){
-      setCard(c, "開啟失敗", "no", "ideal 60 開啟失敗：" + errText(err));
-      return { key:"apply", name:title, opened:false, pass:false, front:true, error:err,
-               line:title + "：ideal 60 開啟 1080p 失敗（" + errText(err) + "）" };
-    }
-    var track = stream.getVideoTracks()[0];
-    var before = settingsOf(track);
-    if (before.facingMode === "environment"){
-      stream.getTracks().forEach(function(t){ try{ t.stop(); }catch(e){} });
-      setCard(c, "開到後鏡頭", "no", "ideal 60 只開得到後鏡頭，不算前鏡頭結果。");
-      return { key:"apply", name:title, opened:false, pass:false, front:true,
-               line:title + "：ideal 60 只開得到後鏡頭，前鏡頭不可用" };
-    }
-    attachStream(stream, title);
-    var applyOk = true, applyErr = "";
-    try{
-      await track.applyConstraints({ frameRate:{ exact:60 } });
-    }catch(err){ applyOk = false; applyErr = errText(err); }
-    await sleep(500);   /* 讓幀率切換安定下來再量 */
-    var after = settingsOf(track);
-    badgeRes.textContent = resText(after);
-    setCard(c, "實測中…", "idle",
-      "開啟 " + resText(before) + " 回報 " + fpsText(before) +
-      " → 硬改 exact 60 " + (applyOk ? "成功" : "失敗（" + applyErr + "）") +
-      "，改後 " + resText(after) + " 回報 " + fpsText(after) + "，實測中…");
-    var m = await measureAttached(title);
-    detachStream();
-    await sleep(450);
-    var pass = m.fps >= PASS_FPS;
-    var line = title + "：ideal 60 開啟 " + resText(before) + "（回報 " + fpsText(before) +
-      "）→ applyConstraints exact 60 " + (applyOk ? "成功" : "失敗（" + applyErr + "）") +
-      "，改後 " + resText(after) + "（回報 " + fpsText(after) + "），實測 " +
-      fmt(m.fps) + "fps（" + m.method + "）" + (pass ? "，達到 60 幀等級" : "，沒到 60");
-    setCard(c, pass ? "達到 60 幀等級" : "沒到 60 幀", pass ? "ok" : "no", line, m.fps);
-    return { key:"apply", name:title, opened:true, pass:pass, front:true,
-             measured:m.fps, method:m.method, line:line };
-  }
-
-  /* 招 2：降到 480p 硬要求 exact 60。低解析度模式表可能另有 60 幀組合。 */
-  async function probe480(){
-    var title = "招 2 · 480p 硬要求";
-    var c = createCard(title, "640×480 · frameRate exact 60");
-    setCard(c, "測試中…", "idle", "以 exact 60 開啟 480p 前鏡頭中…");
-    setStatus(title + "：exact 60 開啟 480p 中…");
-    var stream;
-    try{
-      stream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{
-        facingMode:{ ideal:"user" }, width:{ ideal:640 }, height:{ ideal:480 },
-        frameRate:{ exact:60 } } });
-    }catch(err){
-      setCard(c, "硬要求被拒", "no", "480p exact 60 開啟失敗：" + errText(err));
-      return { key:"p480", name:title, opened:false, pass:false, front:true, error:err,
-               line:title + "：640×480 exact 60 開啟失敗（" + errText(err) + "）" };
-    }
-    var track = stream.getVideoTracks()[0];
-    var st = settingsOf(track);
-    if (st.facingMode === "environment"){
-      stream.getTracks().forEach(function(t){ try{ t.stop(); }catch(e){} });
-      setCard(c, "開到後鏡頭", "no", "480p exact 60 只開得到後鏡頭，不算前鏡頭結果。");
-      return { key:"p480", name:title, opened:false, pass:false, front:true,
-               line:title + "：640×480 exact 60 只開得到後鏡頭，前鏡頭不可用" };
-    }
-    attachStream(stream, title);
-    var m = await measureAttached(title);
-    detachStream();
-    await sleep(450);
-    var pass = m.fps >= PASS_FPS;
-    var line = title + "：640×480 exact 60 開啟成功，實際 " + resText(st) +
-      "（回報 " + fpsText(st) + "），實測 " + fmt(m.fps) + "fps（" + m.method + "）" +
-      (pass ? "，達到 60 幀等級" : "，沒到 60");
-    setCard(c, pass ? "達到 60 幀等級" : "沒到 60 幀", pass ? "ok" : "no", line, m.fps);
-    return { key:"p480", name:title, opened:true, pass:pass, front:true,
-             measured:m.fps, method:m.method, line:line };
-  }
-
-  /* 招 3：enumerateDevices 列出所有 videoinput，逐顆 deviceId exact ＋ exact 60 試開 720p。
-     facingMode 選鏡頭可能選到被鎖的那顆；逐顆指定才知道每顆的上限。
-     後鏡頭拿到 60 不算解開前鏡頭，結果會標明方向、總結分開講。 */
-  async function probeDevices(){
-    var title = "招 3 · 逐顆鏡頭試開";
-    var head = createCard(title, "逐顆 deviceId exact ＋ frameRate exact 60 試開 720p");
-    setCard(head, "列舉中…", "idle", "列出所有鏡頭中…");
-    setStatus(title + "：列出所有鏡頭中…");
-    var devices = [];
-    try{
-      var list = await navigator.mediaDevices.enumerateDevices();
-      devices = list.filter(function(d){ return d.kind === "videoinput"; });
-    }catch(err){
-      setCard(head, "列舉失敗", "no", "enumerateDevices 失敗：" + errText(err));
-      return [{ key:"devices", name:title, opened:false, pass:false, front:false, error:err,
-                line:title + "：enumerateDevices 失敗（" + errText(err) + "）" }];
-    }
-    diag.videoInputs = devices.length;
-    renderDiag();
-    setCard(head, "共 " + devices.length + " 顆", "idle",
-      "共列出 " + devices.length + " 顆鏡頭，逐顆 exact 60 試開 720p，結果在下面各卡。");
-    var results = [{ key:"devices-head", name:title, opened:false, pass:false, front:false,
-                     line:title + "：共列出 " + devices.length +
-                          " 顆鏡頭，逐顆 deviceId exact ＋ exact 60 試開 720p" }];
-    for (var i = 0; i < devices.length; i++){
-      var d = devices[i];
-      var label = d.label || "（無名稱）";
-      var name = "鏡頭 " + (i + 1) + "「" + label + "」";
-      var c = createCard(name, "deviceId exact ＋ 1280×720 · frameRate exact 60");
-      if (!d.deviceId){
-        setCard(c, "無 deviceId", "no", "這顆鏡頭沒有 deviceId，無法指定試開。");
-        results.push({ key:"dev" + i, name:name, opened:false, pass:false, front:false,
-                       line:"  " + name + "：無 deviceId，無法指定試開" });
-        continue;
-      }
-      setCard(c, "試開中…", "idle", "exact 60 試開 720p 中…");
-      setStatus(title + "：" + name + " 試開中…");
-      var stream;
-      try{
-        stream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{
-          deviceId:{ exact:d.deviceId }, width:{ ideal:1280 }, height:{ ideal:720 },
-          frameRate:{ exact:60 } } });
-      }catch(err){
-        setCard(c, "硬要求被拒", "no", "exact 60 試開 720p 失敗：" + errText(err));
-        results.push({ key:"dev" + i, name:name, opened:false, pass:false, front:false,
-                       error:err,
-                       line:"  " + name + "：exact 60 試開 720p 失敗（" + errText(err) + "）" });
-        continue;
-      }
-      var track = stream.getVideoTracks()[0];
-      var st = settingsOf(track);
-      var facing = st.facingMode === "user" ? "前鏡頭" :
-                   st.facingMode === "environment" ? "後鏡頭" :
-                   /front|user|selfie|前/i.test(label) ? "前鏡頭（依名稱）" :
-                   /back|rear|environment|後/i.test(label) ? "後鏡頭（依名稱）" : "方向未知";
-      var isFront = facing.indexOf("前") === 0;
-      attachStream(stream, name);
-      var m = await measureAttached(name);
-      detachStream();
-      await sleep(450);
-      var pass = m.fps >= PASS_FPS;
-      var line = "  " + name + "（" + facing + "）：exact 60 開啟成功，實際 " + resText(st) +
-        "（回報 " + fpsText(st) + "），實測 " + fmt(m.fps) + "fps（" + m.method + "）" +
-        (pass ? "，達到 60 幀等級" : "，沒到 60");
-      setCard(c, pass ? "達到 60 幀等級" : "沒到 60 幀", pass ? "ok" : "no", line.trim(), m.fps);
-      results.push({ key:"dev" + i, name:name, opened:true, pass:pass, front:isFront,
-                     measured:m.fps, method:m.method, line:line });
-    }
-    if (!devices.length){
-      setCard(head, "找不到鏡頭", "no", "enumerateDevices 沒有列出任何鏡頭。");
-    }
-    return results;
-  }
-
-  function explainError(err){
-    var name = err && err.name ? err.name : "";
-    if (name === "NotAllowedError" || name === "SecurityError"){
-      /* 原因分三種（外框擋／本站被封鎖／Chrome App 權限被系統關），
-         fail() 會依診斷結果決定上方面板顯示哪一套步驟 */
-      var cause = (diag.iframe && diag.policyCamera === false) ? "frame-blocked" :
-                  (permState === "denied") ? "site-blocked" : "app-permission";
-      return { title:"前鏡頭權限被拒絕", perm:true, cause:cause,
-        body:"瀏覽器沒有拿到相機權限，而且沒有跳出詢問。頁面上方已依診斷結果顯示對應的開法，" +
-             "照著做完再按「我開好了，重新測試」。" };
-    }
-    if (name === "NotFoundError" || name === "DevicesNotFoundError"){
-      return { title:"找不到前鏡頭",
-        body:"這台裝置沒有可用的前鏡頭，或瀏覽器看不到它。換一支有前鏡頭的手機再測。" };
-    }
-    if (name === "NotReadableError" || name === "TrackStartError"){
-      return { title:"前鏡頭被其他程式占用",
-        body:"相機可能正被其他 App 使用中。關掉相機、視訊通話等 App，再重新測試。" };
-    }
-    return { title:"前鏡頭開啟失敗",
-      body:"錯誤類型：" + (name || "未知") + (err && err.message ? "（" + err.message + "）" : "") +
-           "。建議用 Android 版 Chrome 開這個頁面再測一次。" };
-  }
-
-  function showVerdict(html, cls){
-    verdictEl.innerHTML = html;
-    verdictEl.className = "verdict show " + (cls || "");
-  }
-
-  function buildReport(results, verdictLine){
-    return "前鏡頭 60 幀測試 " + VERSION + "\n" +
-           results.map(function(r){ return r.line; }).join("\n") +
-           "\n總結：" + verdictLine + "\n診斷：\n" + diagLines().join("\n") +
-           "\n瀏覽器：" + navigator.userAgent;
-  }
-
-  function finish(results){
-    var passes = results.filter(function(r){ return r.pass; });
-    var frontPasses = passes.filter(function(r){ return r.front; });
-    var rearPasses = passes.filter(function(r){ return !r.front; });
-    var anyOpened = results.some(function(r){ return r.opened; });
-    var big, verdictLine, cls;
-    if (frontPasses.length){
-      big = "有招成功！前鏡頭在這個瀏覽器拿得到 60 幀。";
-      verdictLine = "拿到 ≥55fps 的招：" +
-        passes.map(function(r){ return r.name + "（實測 " + fmt(r.measured) + "fps）"; }).join("、") +
-        "。前鏡頭 60 幀在這個瀏覽器可行。";
-      cls = "good";
-    } else if (rearPasses.length){
-      big = "只有後鏡頭拿到 60 幀，前鏡頭還是沒有。";
-      verdictLine = "拿到 ≥55fps 的只有後鏡頭：" +
-        rearPasses.map(function(r){ return r.name + "（實測 " + fmt(r.measured) + "fps）"; }).join("、") +
-        "；前鏡頭三招都沒到 60。";
-      cls = "meh";
-    } else {
-      big = "三招都沒拿到 60 幀。";
-      verdictLine = "沒有任何一招拿到 ≥55fps" +
-        (anyOpened ? "（鏡頭開得起來，但幀率被壓在 60 以下）" : "（exact 60 全部被拒）") + "。";
-      cls = "meh";
-    }
-    var extra = "";
-    if (!frontPasses.length && isIOS){
-      extra = "<li>iPhone 的 Safari 和 Chrome 基本上把網頁相機鎖在 30 幀，這是系統限制，不是手機壞掉。</li>";
-    } else if (!frontPasses.length){
-      extra = "<li>換一個瀏覽器再開同一頁測一次對照：這次用 Chrome 就換 <b>Firefox</b>，用 Firefox 就換 Chrome；不同瀏覽器跟相機談幀率的通道不一樣。</li>" +
-              "<li>環境太暗時手機也會自動降幀，到亮一點的地方再測一次比較準。</li>";
-    }
-    if (results.some(function(r){ return r.method && r.method.indexOf("rAF") === 0; })){
-      extra += "<li>這個瀏覽器不支援逐幀實測，數字是用螢幕刷新率估的，可能比相機實際幀率高，僅供參考。</li>";
-    }
-    var escLine = verdictLine.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    showVerdict(
-      "<h2>總結</h2><p class=\"big\">" + big + "</p><ul>" +
-      "<li>" + escLine + "</li>" + extra + "</ul>", cls);
-    lastReport = buildReport(results, verdictLine);
-    copyBtn.classList.add("show");
-    setStatus("探測完成，鏡頭已關閉。");
-  }
-
-  function fail(err){
-    diag.lastError = (err && err.name ? err.name : "未知錯誤") +
-      (err && err.message ? "：" + err.message : "");
-    /* 失敗後重新查一次權限狀態與鏡頭數，診斷才準：
-       狀態是 denied = 本站被封鎖；prompt/granted 卻被拒 = 外框或 Chrome App 權限問題 */
-    var countDevices = (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices)
-      ? navigator.mediaDevices.enumerateDevices().then(function(list){
-          diag.videoInputs = list.filter(function(d){ return d.kind === "videoinput"; }).length;
-        }).catch(function(){})
-      : Promise.resolve();
-    return Promise.all([queryPermState(), countDevices]).then(function(res){
-      if (res[0]) permState = res[0];
-      renderDiag();
-      var info = explainError(err);
-      var iosNote = isIOS
-        ? "<li>提醒：iPhone 的 Safari／Chrome 網頁相機基本鎖 30 幀，就算開得起來也拿不到 60。</li>" : "";
-      showVerdict("<h2>" + info.title + "</h2><ul><li>" + info.body + "</li>" +
-        "<li>錯誤類型：<b>" + diag.lastError + "</b></li>" +
-        "<li>建議用 <b>Android 版 Chrome</b> 開這個頁面測試，成功率最高。</li>" + iosNote + "</ul>", "error");
-      lastReport = "前鏡頭 60 幀測試 " + VERSION + "\n結果：" + info.title + "。" + info.body +
-                   "\n診斷：\n" + diagLines().join("\n") +
-                   "\n瀏覽器：" + navigator.userAgent;
-      copyBtn.classList.add("show");
-      if (info.perm){
-        setPermContent(info.cause);
-        permPanel.classList.add("show");
-        showPermPanel();
-        setStatus("照上面步驟處理，再按「我開好了，重新測試」。");
-      } else {
-        setStatus("測試沒有完成，看下面說明。");
-      }
-    });
-  }
-
-  function startTest(){
-    if (testing) return;
-    if (permState === "denied"){ showPermPanel(); return; }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-      showVerdict("<h2>這個瀏覽器不支援開啟相機</h2><ul>" +
-        "<li>可能是用 App 內建瀏覽器開啟、或瀏覽器太舊，網頁拿不到相機。</li>" +
-        "<li>請複製連結，改用 <b>Android 版 Chrome</b> 開啟再測。</li>" +
-        (isIOS ? "<li>iPhone 請用 Safari 開；但 iPhone 網頁相機基本鎖 30 幀，拿不到 60。</li>" : "") +
-        "</ul>", "error");
-      lastReport = "前鏡頭 60 幀測試 " + VERSION + "\n結果：瀏覽器不支援 getUserMedia。\n瀏覽器：" + navigator.userAgent;
-      copyBtn.classList.add("show");
-      return;
-    }
-    testing = true;
-    startBtn.disabled = true;
-    startBtn.textContent = "探測中…";
-    verdictEl.className = "verdict";
-    copyBtn.classList.remove("show");
-    probeList.innerHTML = "";
-
-    (async function(){
-      var results = [];
-      try{
-        var r1 = await probeApply();
-        results.push(r1);
-        if (!r1.opened && isPermError(r1.error)) throw r1.error;
-        results.push(await probe480());
-        var devResults = await probeDevices();
-        results = results.concat(devResults);
-        var anyOpened = results.some(function(r){ return r.opened; });
-        var permErr = null;
-        results.forEach(function(r){ if (!permErr && isPermError(r.error)) permErr = r.error; });
-        if (!anyOpened && permErr) throw permErr;
-        finish(results);
-      }catch(err){
-        await fail(err);
-      }finally{
-        detachStream();
-        stageEmpty.style.display = "flex";
-        stageEmpty.querySelector("p").innerHTML = "鏡頭已關閉<br>要再測一次按下面按鈕";
-        testing = false;
-        testedOnce = true;
-        startBtn.disabled = false;
-        startBtn.textContent = "再測一次";
-      }
-    })();
-  }
-  startBtn.addEventListener("click", startTest);
-
-  /* 「我開好了」：先重新查權限，真的開了才開始測；還沒開就明說卡在哪一步 */
-  permRetryBtn.addEventListener("click", function(){
-    permNote.classList.remove("show");
-    queryPermState().then(function(state){
-      if (state === "denied"){
-        permNote.classList.add("show");
-        permNote.scrollIntoView({ behavior:"smooth", block:"center" });
-        return;
-      }
-      if (state) applyPermState(state);
-      else { permState = null; permPanel.classList.remove("show"); }
-      startTest();
-    });
-  });
-
-  copyBtn.addEventListener("click", function(){
-    function done(){ copyBtn.textContent = "已複製，貼給開發者就可以了"; }
-    if (navigator.clipboard && navigator.clipboard.writeText){
-      navigator.clipboard.writeText(lastReport).then(done, function(){ fallbackCopy(); });
-    } else fallbackCopy();
-    function fallbackCopy(){
-      var ta = document.createElement("textarea");
-      ta.value = lastReport; ta.style.position = "fixed"; ta.style.opacity = "0";
-      document.body.appendChild(ta); ta.select();
-      try{ document.execCommand("copy"); done(); }
-      catch(e){ copyBtn.textContent = "複製失敗，請截圖這一頁"; }
-      document.body.removeChild(ta);
+      camError("相機開不起來（" + (err && err.name ? err.name : "未知錯誤") + "）。請確認沒有其他 App 正在用鏡頭，再試一次。");
     }
   });
+}
+function openCamera(script){
+  camScript = script;
+  showView("camera");
+  $("resBtn").textContent = RES_MODES[resIdx].label;
+  $("promptSwitch").classList.add("on");
+  $("prompter").classList.add("on");
+  $("precheck").style.display = "";
+  buildPrompter(script ? script.body : "");
+  applyPrompterSize();
+  startStream();
+}
+function leaveCamera(){
+  stopFollow();
+  stopFixed();
+  stopStream();
+  showView("editor");
+}
+$("openCameraBtn").onclick = function(){
+  var s = saveCurrent(true);
+  if (!s) { toast("先寫一點稿子，再開相機"); return; }
+  openCamera(s);
+};
+$("camBack").onclick = function(){
+  if (recorder && recorder.state === "recording") {
+    showModal("還在錄影", "要先停止錄影並存檔，還是繼續錄？", [
+      { label:"停止並存檔", cls:"btn-dark", fn:function(){ stopRecording(); } },
+      { label:"繼續錄" }
+    ]);
+    return;
+  }
+  leaveCamera();
+};
+$("camRetry").onclick = startStream;
+$("camMsgBack").onclick = leaveCamera;
+$("flipBtn").onclick = function(){
+  if (recorder && recorder.state === "recording") { toast("錄影中不能翻轉鏡頭"); return; }
+  facing = facing === "user" ? "environment" : "user";
+  startStream();
+};
+$("resBtn").onclick = function(){
+  if (recorder && recorder.state === "recording") { toast("錄影中不能切畫質"); return; }
+  resIdx = (resIdx + 1) % RES_MODES.length;
+  $("resBtn").textContent = RES_MODES[resIdx].label;
+  startStream();
+};
+$("gridSwitch").onclick = function(){
+  settings.grid = !settings.grid; saveSettings(); applySettings();
+};
+$("promptSwitch").onclick = function(){
+  var on = !$("prompter").classList.contains("on");
+  $("prompter").classList.toggle("on", on);
+  $("promptSwitch").classList.toggle("on", on);
+  if (!on) { stopFollow(); stopFixed(); }
+};
+/* 點畫面對焦提示 */
+$("stage").addEventListener("click", function(e){
+  if (e.target.closest(".prompter") || e.target.closest(".cam-msg")) return;
+  var r = $("stage").getBoundingClientRect();
+  var box = $("focusBox");
+  box.style.left = (e.clientX - r.left) + "px";
+  box.style.top = (e.clientY - r.top) + "px";
+  box.classList.add("show");
+  setTimeout(function(){ box.classList.remove("show"); }, 900);
+  try {
+    var track = camStream && camStream.getVideoTracks()[0];
+    if (track && track.applyConstraints) {
+      track.applyConstraints({ advanced:[{ focusMode:"continuous" }] }).catch(function(){});
+    }
+  } catch(err){}
+});
 
-  window.addEventListener("pagehide", stopStream);
+/* ---------- 錄影 ---------- */
+function pickMime(){
+  if (!window.MediaRecorder) return null;
+  var cands = ["video/mp4;codecs=avc1,mp4a.40.2","video/mp4",
+               "video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"];
+  for (var i=0;i<cands.length;i++)
+    if (MediaRecorder.isTypeSupported(cands[i])) return cands[i];
+  return "";
+}
+function fmtClock(sec){
+  var p = function(n){ return (n<10?"0":"") + n; };
+  return p(Math.floor(sec/60)) + ":" + p(sec%60);
+}
+$("recBtn").onclick = function(){
+  if (recorder && recorder.state === "recording") { stopRecording(); return; }
+  if (!camStream) { toast("相機還沒開好，等一下再按"); return; }
+  var mime = pickMime();
+  if (mime === null) {
+    showModal("這個瀏覽器不能錄影存檔",
+      "提詞還是可以照常用，只是錄不下來。建議用手機的 Chrome，或更新到較新的 Safari 再試。",
+      [{ label:"知道了", cls:"btn-dark" }]);
+    return;
+  }
+  try {
+    recorder = mime ? new MediaRecorder(camStream, { mimeType:mime, videoBitsPerSecond:12000000 })
+                    : new MediaRecorder(camStream);
+  } catch(err) {
+    try { recorder = new MediaRecorder(camStream); }
+    catch(e2) { toast("錄影啟動失敗，換個瀏覽器試試"); return; }
+  }
+  recChunks = [];
+  recorder.ondataavailable = function(e){ if (e.data && e.data.size) recChunks.push(e.data); };
+  recorder.onstop = onRecordingStopped;
+  recorder.start(500);
+  recStart = Date.now();
+  $("recBtn").classList.add("recording");
+  $("recBadge").classList.add("on");
+  $("precheck").style.display = "none";
+  $("recTime").textContent = "00:00";
+  recTimer = setInterval(function(){
+    $("recTime").textContent = fmtClock(Math.floor((Date.now()-recStart)/1000));
+  }, 500);
+};
+function stopRecording(){
+  if (recorder && recorder.state === "recording") recorder.stop();
+  clearInterval(recTimer);
+  $("recBtn").classList.remove("recording");
+  $("recBadge").classList.remove("on");
+}
+function onRecordingStopped(){
+  var type = (recorder && recorder.mimeType) || "video/mp4";
+  lastVideoExt = type.indexOf("webm") >= 0 ? "webm" : "mp4";
+  var blob = new Blob(recChunks, { type:type });
+  if (lastVideoUrl) URL.revokeObjectURL(lastVideoUrl);
+  lastVideoUrl = URL.createObjectURL(blob);
+  var album = $("albumBtn");
+  album.innerHTML = '<video muted playsinline src="' + lastVideoUrl + '"></video>';
+  showVideoModal("錄好了");
+}
+function showVideoModal(title){
+  if (!lastVideoUrl) { toast("還沒有錄好的影片"); return; }
+  var d = new Date(), p = function(n){ return (n<10?"0":"") + n; };
+  var fname = "看著拍-" + d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) +
+              "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + "." + lastVideoExt;
+  modalBox.innerHTML = "<h3>" + esc(title) + "</h3>" +
+    '<video controls playsinline src="' + lastVideoUrl + '"></video>' +
+    '<div class="m-btns">' +
+    '<a class="btn btn-dark" style="text-align:center;text-decoration:none" download="' +
+      fname + '" href="' + lastVideoUrl + '">下載影片</a>' +
+    '<button class="btn btn-light" id="videoClose">繼續拍</button></div>';
+  modalBox.querySelector("#videoClose").onclick = closeModal;
+  modalMask.classList.add("on");
+}
+$("albumBtn").onclick = function(){ showVideoModal("上一支影片"); };
+
+/* ---------- 提詞浮窗 ---------- */
+var normScript = "", charSpans = [], followPos = 0;
+function buildPrompter(body){
+  stopFixed();
+  var box = $("prompterText");
+  box.innerHTML = ""; charSpans = []; normScript = ""; followPos = 0;
+  var text = (body || "").trim() || "（這篇還沒有內文）";
+  text.split("").forEach(function(ch){
+    if (ch === "\n") { box.appendChild(document.createElement("br")); return; }
+    var span = document.createElement("span");
+    span.textContent = ch;
+    var n = normalize(ch);
+    if (n) { span.dataset.norm = normScript.length; normScript += n; }
+    else span.dataset.norm = -1;
+    charSpans.push(span);
+    box.appendChild(span);
+  });
+  box.scrollTop = 0;
+  $("heardText").textContent = "";
+  paintFollow();
+}
+function paintFollow(){
+  charSpans.forEach(function(span){
+    var idx = Number(span.dataset.norm);
+    span.className = idx < 0 ? "" : (idx < followPos ? "done" : (idx === followPos ? "cur" : ""));
+  });
+  var cur = null;
+  for (var i=0;i<charSpans.length;i++)
+    if (Number(charSpans[i].dataset.norm) === followPos) { cur = charSpans[i]; break; }
+  if (cur) {
+    var box = $("prompterText");
+    var target = cur.offsetTop - box.clientHeight * 0.35;
+    if (Math.abs(box.scrollTop - target) > box.clientHeight * 0.3)
+      box.scrollTop = Math.max(0, target);
+  }
+}
+/* 上下拖動 */
+(function(){
+  var bar = $("prompterBar"), panel = $("prompter"), stage = $("stage");
+  var dragging = false, startY = 0, startTop = 0;
+  bar.addEventListener("pointerdown", function(e){
+    if (e.target.closest("button")) return;
+    dragging = true; startY = e.clientY;
+    startTop = panel.offsetTop;
+    bar.setPointerCapture(e.pointerId);
+  });
+  bar.addEventListener("pointermove", function(e){
+    if (!dragging) return;
+    var maxTop = Math.max(6, stage.clientHeight - panel.offsetHeight - 6);
+    var top = Math.max(6, Math.min(maxTop, startTop + (e.clientY - startY)));
+    panel.style.top = top + "px";
+  });
+  ["pointerup","pointercancel"].forEach(function(ev){
+    bar.addEventListener(ev, function(){ dragging = false; });
+  });
+})();
+$("fontUp").onclick = function(){
+  settings.fontSize = Math.min(46, settings.fontSize + 2);
+  saveSettings(); applySettings();
+};
+$("fontDown").onclick = function(){
+  settings.fontSize = Math.max(20, settings.fontSize - 2);
+  saveSettings(); applySettings();
+};
+/* 提詞視窗調大小（右下角拖曳，記住大小） */
+function applyPrompterSize(){
+  var panel = $("prompter"), stage = $("stage");
+  if (!settings.promptW || !settings.promptH) return;
+  var w = Math.min(settings.promptW, stage.clientWidth - panel.offsetLeft - 6);
+  var h = Math.min(settings.promptH, stage.clientHeight - panel.offsetTop - 6);
+  panel.style.right = "auto";
+  panel.style.maxHeight = "none";
+  panel.style.width = Math.max(200, w) + "px";
+  panel.style.height = Math.max(140, h) + "px";
+}
+(function(){
+  var handle = $("prompterResize"), panel = $("prompter"), stage = $("stage");
+  var resizing = false, startX = 0, startY = 0, startW = 0, startH = 0;
+  handle.addEventListener("pointerdown", function(e){
+    e.preventDefault(); e.stopPropagation();
+    resizing = true; startX = e.clientX; startY = e.clientY;
+    startW = panel.offsetWidth; startH = panel.offsetHeight;
+    panel.style.right = "auto";
+    panel.style.maxHeight = "none";
+    panel.style.width = startW + "px";
+    panel.style.height = startH + "px";
+    handle.setPointerCapture(e.pointerId);
+  });
+  handle.addEventListener("pointermove", function(e){
+    if (!resizing) return;
+    var maxW = stage.clientWidth - panel.offsetLeft - 6;
+    var maxH = stage.clientHeight - panel.offsetTop - 6;
+    panel.style.width = Math.max(200, Math.min(maxW, startW + (e.clientX - startX))) + "px";
+    panel.style.height = Math.max(140, Math.min(maxH, startH + (e.clientY - startY))) + "px";
+  });
+  ["pointerup","pointercancel"].forEach(function(ev){
+    handle.addEventListener(ev, function(){
+      if (!resizing) return;
+      resizing = false;
+      settings.promptW = panel.offsetWidth;
+      settings.promptH = panel.offsetHeight;
+      saveSettings();
+    });
+  });
+})();
+
+/* ---------- 語音跟讀 ---------- */
+var recog = null, followOn = false, finalHeard = "";
+function matchHeard(transcript){
+  var heard = normalize(transcript);
+  if (!heard || !normScript) return;
+  var threshold = Number(settings.sens) / 100;
+  var best = null;
+  [14, 10, 7, 5].forEach(function(len){
+    if (heard.length < Math.min(len, 4)) return;
+    var tail = heard.slice(-len);
+    var from = Math.max(0, followPos - 6);
+    var to = Math.min(normScript.length - 1, followPos + 70);
+    for (var start = from; start <= to; start++) {
+      var seg = normScript.slice(start, start + tail.length);
+      if (!seg) continue;
+      var hits = 0;
+      for (var i = 0; i < tail.length && i < seg.length; i++)
+        if (tail[i] === seg[i]) hits++;
+      var ratio = hits / tail.length;
+      var end = start + tail.length;
+      if (ratio >= threshold && end > followPos &&
+          (!best || ratio > best.ratio || (ratio === best.ratio && end > best.end)))
+        best = { ratio:ratio, end:end };
+    }
+  });
+  if (best) { followPos = Math.min(best.end, normScript.length); paintFollow(); }
+}
+function stopFollow(){
+  followOn = false;
+  $("followBtn").classList.remove("on");
+  if (recog) { try { recog.onend = null; recog.stop(); } catch(e){} recog = null; }
+}
+$("followBtn").onclick = function(){
+  if (followOn) { stopFollow(); $("heardText").textContent = ""; return; }
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    showModal("這個瀏覽器不支援語音跟讀",
+      "提詞稿還是可以看，用手指上下滑。想用跟讀，請用手機的 Chrome 開這個連結。",
+      [{ label:"知道了", cls:"btn-dark" }]);
+    return;
+  }
+  stopFixed();
+  followOn = true; finalHeard = "";
+  $("followBtn").classList.add("on");
+  $("heardText").textContent = "跟讀中，開始念吧…";
+  recog = new SR();
+  recog.lang = "zh-TW";
+  recog.continuous = true;
+  recog.interimResults = true;
+  recog.onresult = function(e){
+    var interim = "";
+    for (var i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) finalHeard += e.results[i][0].transcript;
+      else interim += e.results[i][0].transcript;
+    }
+    var all = finalHeard + interim;
+    var shown = all.slice(-26);
+    $("heardText").textContent = settings.lang === "hans" ? toHans(shown) : toHant(shown);
+    matchHeard(all);
+  };
+  recog.onerror = function(e){
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      stopFollow();
+      $("heardText").textContent = "";
+      toast("麥克風權限被擋住了，到瀏覽器設定允許麥克風後再開跟讀");
+    }
+  };
+  recog.onend = function(){
+    if (followOn && recog) {
+      setTimeout(function(){ if (followOn && recog) { try { recog.start(); } catch(e){} } }, 350);
+    }
+  };
+  try { recog.start(); }
+  catch(e) { stopFollow(); toast("跟讀啟動失敗，再按一次試試"); }
+};
+
+/* ---------- 定速推進（與跟讀二選一） ---------- */
+var fixedOn = false, fixedTimer = null, fixedAcc = 0, fixedLast = 0;
+function stopFixed(){
+  fixedOn = false;
+  if (fixedTimer) { clearInterval(fixedTimer); fixedTimer = null; }
+  var btn = $("fixedBtn");
+  if (btn) { btn.classList.remove("on"); btn.textContent = "定速 ▶"; }
+}
+function startFixed(){
+  stopFollow();
+  if (!normScript) { toast("這篇還沒有內文"); return; }
+  if (followPos >= normScript.length) { followPos = 0; paintFollow(); }
+  fixedOn = true; fixedAcc = 0; fixedLast = Date.now();
+  var btn = $("fixedBtn");
+  btn.classList.add("on"); btn.textContent = "定速 ⏸";
+  $("heardText").textContent = "定速中 · " + settings.speed + " 字/秒";
+  fixedTimer = setInterval(function(){
+    var now = Date.now();
+    fixedAcc += settings.speed * (now - fixedLast) / 1000;
+    fixedLast = now;
+    var advanced = false;
+    while (fixedAcc >= 1 && followPos < normScript.length) {
+      followPos++; fixedAcc -= 1; advanced = true;
+    }
+    if (advanced) paintFollow();
+    if (followPos >= normScript.length) {
+      stopFixed();
+      $("heardText").textContent = "定速唸完了，再按一次從頭開始";
+    }
+  }, 100);
+}
+$("fixedBtn").onclick = function(){
+  if (fixedOn) { stopFixed(); $("heardText").textContent = ""; }
+  else startFixed();
+};
+function adjustSpeed(delta){
+  settings.speed = Math.min(10, Math.max(1,
+    Math.round((settings.speed + delta) * 10) / 10));
+  saveSettings(); applySettings();
+  if (fixedOn) $("heardText").textContent = "定速中 · " + settings.speed + " 字/秒";
+}
+$("speedDown").onclick = function(){ adjustSpeed(-0.5); };
+$("speedUp").onclick = function(){ adjustSpeed(0.5); };
+
+/* ---------- 啟動 ---------- */
+applySettings();
+renderLibrary();
 })();
 </script>
 </body>
