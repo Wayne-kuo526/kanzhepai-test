@@ -2042,7 +2042,10 @@ applySettings();
 syncResIdx();
 renderLibrary();
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("sw.js").catch(function(){});
+  /* updateViaCache:none 讓 sw.js 本身不吃 HTTP 快取，改版立刻被發現 */
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+    .then(function(reg){ reg.update().catch(function(){}); })
+    .catch(function(){});
 }
 })();
 </script>
