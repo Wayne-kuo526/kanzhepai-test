@@ -932,6 +932,7 @@ function openCamera(script){
   startFollow(); /* 跟讀預設開啟 */
 }
 function leaveCamera(){
+  exitFullscreenIfAny(); /* 返回離開相機頁時自動退全螢幕 */
   hidePrecheck();
   stopFollow();
   stopFixed();
@@ -972,6 +973,14 @@ $("fpsBtn").onclick = function(){
 };
 /* 全螢幕：退出後按同一顆可再進（安卓 Chrome 支援；iPhone 不給網頁全螢幕就隱藏） */
 function fsElement(){ return document.fullscreenElement || document.webkitFullscreenElement || null; }
+function exitFullscreenIfAny(){
+  if (!fsElement()) return;
+  try {
+    var r = (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    if (r && r.catch) r.catch(function(){});
+  } catch(e){}
+}
+window.addEventListener("popstate", exitFullscreenIfAny); /* 系統返回鍵/手勢也退全螢幕 */
 function syncFsBtn(){
   var b = $("fsBtn");
   var supported = !!(document.documentElement.requestFullscreen ||
@@ -983,7 +992,7 @@ function syncFsBtn(){
 $("fsBtn").onclick = function(){
   try {
     if (fsElement()) {
-      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      exitFullscreenIfAny();
     } else {
       var el = document.documentElement;
       var r = (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
