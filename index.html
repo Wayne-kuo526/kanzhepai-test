@@ -154,11 +154,16 @@
   .fs-btn{ color:#fff; padding:6px 4px; white-space:nowrap; line-height:0;
     display:inline-flex; align-items:center; }
   .fs-btn svg{ display:block; }
-  .install-btn{ position:fixed; left:18px; bottom:calc(24px + var(--bottom-pad)); z-index:15;
-    width:76px; height:76px; padding:8px 6px; border-radius:18px;
-    background:var(--accent); color:var(--accent-ink); font-size:14px; font-weight:800;
-    line-height:1.35; white-space:normal; box-shadow:0 6px 18px rgba(0,0,0,.25); }
-  body.batch .install-btn{ display:none; }
+  .install-btn{ margin-left:auto; padding:8px 14px; border-radius:999px; white-space:nowrap;
+    background:var(--accent); color:var(--accent-ink); font-size:14.5px; font-weight:800;
+    box-shadow:0 3px 10px rgba(0,0,0,.18); }
+  body.batch .install-btn{ display:none !important; }
+  #libAlbumBtn{ position:absolute; left:22px; bottom:calc(26px + var(--bottom-pad)); z-index:5;
+    width:64px; height:64px; border-radius:16px; overflow:hidden; padding:0;
+    background:var(--card); color:var(--ink); font-size:16px; font-weight:700;
+    border:2px solid var(--line); box-shadow:0 6px 18px rgba(0,0,0,.22); }
+  #libAlbumBtn img{ width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; }
+  body.batch #libAlbumBtn{ display:none; }
   .stage-wrap{ flex:1; min-height:0; display:flex; background:#000; }
   /* 預覽窗填滿螢幕寬、以及頂欄與底欄之間的全部高度，不留左右黑邊；
      它在 flex 欄位裡只佔中間那一段，頂欄底欄永遠可見、不被蓋住 */
@@ -287,6 +292,7 @@
     <div class="lib-top">
       <button class="batch-x" id="batchExit" aria-label="離開批量模式">✕</button>
       <span class="app-name">看 著 拍</span>
+      <button class="install-btn" id="installBtn">⬇ 加到主畫面</button>
       <button class="gear-btn" id="openSettings">⚙ 設定</button>
       <button class="select-all" id="selectAll">全選</button>
     </div>
@@ -298,7 +304,7 @@
   </div>
   <div id="cardList"></div>
   <button id="fab" aria-label="新增稿件">＋</button>
-  <button class="install-btn" id="installBtn">⬇<br>加到<br>主畫面</button>
+  <button id="libAlbumBtn" aria-label="相簿">相簿</button>
   <button id="batchDelete" disabled>刪除</button>
 </section>
 
@@ -1019,7 +1025,9 @@ window.addEventListener("popstate", function(){
     } else if (modalMask.classList.contains("on")) {
       closeModal(); /* 彈窗先關（等同取消，不儲存/不刪除） */
     } else if (currentView() === "album") {
-      showView("camera"); refreshAlbumBtn();
+      if (albumFrom === "library") { showView("library"); renderLibrary(); }
+      else { showView("camera"); }
+      refreshAlbumBtn();
     } else if (currentView() === "camera") {
       if (recorder && recorder.state === "recording") $("camBack").click(); /* 錄影中跳停止確認 */
       else leaveCamera("library");
@@ -1357,15 +1365,16 @@ function albumDelete(id){
 function albumClearAll(){
   return albumTx("readwrite", function(store){ return store.clear(); });
 }
+var albumFrom = "camera";
 function refreshAlbumBtn(){
   albumAll().then(function(list){
-    var btn = $("albumBtn");
-    if (list.length && list[0].thumb)
-      btn.innerHTML = '<img alt="相簿" src="' + list[0].thumb + '">';
-    else if (list.length)
-      btn.textContent = "相簿";
-    else
-      btn.textContent = "相簿";
+    [$("albumBtn"), $("libAlbumBtn")].forEach(function(btn){
+      if (!btn) return;
+      if (list.length && list[0].thumb)
+        btn.innerHTML = '<img alt="相簿" src="' + list[0].thumb + '">';
+      else
+        btn.textContent = "相簿";
+    });
   }).catch(function(){});
 }
 function renderAlbum(){
@@ -1406,10 +1415,20 @@ function renderAlbum(){
 }
 $("albumBtn").onclick = function(){
   if (recorder && recorder.state === "recording") { toast("錄影中不能開相簿"); return; }
+  albumFrom = "camera";
   showView("album");
   renderAlbum();
 };
-$("albumBack").onclick = function(){ showView("camera"); refreshAlbumBtn(); };
+$("libAlbumBtn").onclick = function(){
+  albumFrom = "library";
+  showView("album");
+  renderAlbum();
+};
+$("albumBack").onclick = function(){
+  if (albumFrom === "library") { showView("library"); renderLibrary(); }
+  else showView("camera");
+  refreshAlbumBtn();
+};
 $("albumClear").onclick = function(){
   showModal("清空相簿？", "相簿裡所有影片都會刪掉，找不回來。還沒下載的請先下載。", [
     { label:"全部刪除", cls:"btn-danger", fn:function(){
