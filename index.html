@@ -1102,6 +1102,7 @@ function fmtClock(sec){
    成片是標準直式比例、視角不放大，不受 track 實際方向／比例影響。
    前鏡頭預覽的鏡像只是 CSS，canvas 抓的是原始畫面，成片維持不鏡像（同舊版）。 */
 var recCanvas = null, recCtx = null, recRaf = null;
+var recDrawnFrames = 0, recTargetFps = 30, recDropWarned = false;
 function drawRecFrame(){
   if (!recCanvas || !recCtx) return;
   var v = $("camVideo"), vw = v.videoWidth, vh = v.videoHeight;
@@ -1110,7 +1111,9 @@ function drawRecFrame(){
   var sw, sh, sx, sy;
   if (srcAspect > target) { sh = vh; sw = vh * target; sx = (vw - sw) / 2; sy = 0; }
   else { sw = vw; sh = vw / target; sx = 0; sy = (vh - sh) / 2; }
+  recCtx.imageSmoothingEnabled = true; recCtx.imageSmoothingQuality = "low"; /* 高品質縮放是掉幀大戶 */
   recCtx.drawImage(v, sx, sy, sw, sh, 0, 0, recCanvas.width, recCanvas.height);
+  recDrawnFrames++;
 }
 function startRecCanvas(m){
   var canvas = document.createElement("canvas");
@@ -1120,19 +1123,25 @@ function startRecCanvas(m){
   recCtx = canvas.getContext("2d", { alpha:false, desynchronized:true });
   if (!recCtx) { recCanvas = null; return null; }
   drawRecFrame();
-  var canvasStream;
-  try { canvasStream = canvas.captureStream(Math.min(m.fps, 60)); recCanvasStream = canvasStream; }
+  recTargetFps = Math.min(m.fps, 60); recDrawnFrames = 0; recDropWarned = false;
+  var canvasStream, v = $("camVideo"), useRvfc = !!(v.requestVideoFrameCallback);
+  try { canvasStream = canvas.captureStream(useRvfc ? 0 : recTargetFps); recCanvasStream = canvasStream; }
   catch(e) { recCanvas = null; recCtx = null; return null; }
-  /* 限幀：只照錄影幀率畫，不跟螢幕刷新率跑（120Hz 螢幕會多畫一倍，
-     1080x1920 每幀重畫是錄影卡死主因之一） */
-  var frameMs = 1000 / Math.min(m.fps, 60), lastDraw = 0;
-  var loop = function(now){
+  var vTrack = canvasStream.getVideoTracks()[0];
+  if (useRvfc && vTrack && vTrack.requestFrame) {
+    /* 跟鏡頭新幀同步畫：不重畫舊幀、不漏幀，captureStream(0)+requestFrame 精準送幀。
+       舊版 rAF 限幀（frameMs-2）在 60Hz 螢幕上抖動就跳過一幀，實際只剩約 30-42fps。 */
+    var rvfcLoop = function(){
+      if (!recCanvas) return;
+      drawRecFrame();
+      try { vTrack.requestFrame(); } catch(e){}
+      v.requestVideoFrameCallback(rvfcLoop);
+    };
+    v.requestVideoFrameCallback(rvfcLoop);
+  } else {
+    var loop = function(){ recRaf = requestAnimationFrame(loop); drawRecFrame(); };
     recRaf = requestAnimationFrame(loop);
-    if (now - lastDraw < frameMs - 2) return;
-    lastDraw = now;
-    drawRecFrame();
-  };
-  recRaf = requestAnimationFrame(loop);
+  }
   var tracks = canvasStream.getVideoTracks().concat(camStream.getAudioTracks());
   return new MediaStream(tracks);
 }
@@ -1156,11 +1165,11 @@ $("recBtn").onclick = function(){
   /* 優先錄 canvas 合成的 9:16 畫面；瀏覽器不支援 captureStream 才退回直接錄鏡頭流 */
   var recStream = startRecCanvas(RES_MODES[resIdx]) || camStream;
   try {
-    recorder = mime ? new MediaRecorder(recStream, { mimeType:mime, videoBitsPerSecond:(RES_MODES[resIdx].outW >= 1080 ? 8000000 : 5000000), audioBitsPerSecond:128000 })
-                    : new MediaRecorder(recStream);
+    recorder = mime ? new MediaRecorder(recStream, { mimeType:mime, videoBitsPerSecond:(RES_MODES[resIdx].outW >= 1080 ? 6000000 : 4000000), audioBitsPerSecond:128000 })
+                    : new MediaRecorder(recStream, { videoBitsPerSecond:(RES_MODES[resIdx].outW >= 1080 ? 6000000 : 4000000), audioBitsPerSecond:128000 });
   } catch(err) {
     stopRecCanvas();
-    try { recorder = new MediaRecorder(camStream); }
+    try { recorder = new MediaRecorder(camStream, { videoBitsPerSecond:6000000, audioBitsPerSecond:128000 }); }
     catch(e2) { toast("錄影啟動失敗，換個瀏覽器試試"); return; }
   }
   recChunks = [];
@@ -1172,7 +1181,7 @@ $("recBtn").onclick = function(){
     /* canvas 合成在這支手機啟動不了就退回直接錄鏡頭流，至少錄得下來 */
     stopRecCanvas();
     try {
-      recorder = new MediaRecorder(camStream);
+      recorder = new MediaRecorder(camStream, { videoBitsPerSecond:6000000, audioBitsPerSecond:128000 });
       recChunks = [];
       recorder.ondataavailable = function(e){ if (e.data && e.data.size) recChunks.push(e.data); };
       recorder.onstop = onRecordingStopped;
@@ -1185,7 +1194,15 @@ $("recBtn").onclick = function(){
   hidePrecheck();
   $("recTime").textContent = "00:00";
   recTimer = setInterval(function(){
-    $("recTime").textContent = fmtClock(Math.floor((Date.now()-recStart)/1000));
+    var el = (Date.now()-recStart)/1000;
+    $("recTime").textContent = fmtClock(Math.floor(el));
+    if (!recDropWarned && el >= 4 && recCanvas) {
+      var actual = recDrawnFrames / el;
+      if (actual < recTargetFps * 0.75) {
+        recDropWarned = true;
+        toast("這支手機網頁錄影約 " + Math.round(actual) + " 幀，流暢模式跑不滿；切 720 或 30 會更穩");
+      }
+    }
   }, 500);
   /* 離線跟讀吃同一條音訊軌，錄影不中斷；只有線上備援需要重搶麥克風 */
   if (followOn && asrMode === "webkit") restartRecogSoon(500);
