@@ -1113,22 +1113,29 @@ function startRecCanvas(m){
   if (!canvas.captureStream) return null;
   canvas.width = m.outW; canvas.height = m.outH;
   recCanvas = canvas;
-  recCtx = canvas.getContext("2d");
+  recCtx = canvas.getContext("2d", { alpha:false, desynchronized:true });
   if (!recCtx) { recCanvas = null; return null; }
   drawRecFrame();
   var canvasStream;
-  try { canvasStream = canvas.captureStream(m.fps); }
+  try { canvasStream = canvas.captureStream(Math.min(m.fps, 60)); recCanvasStream = canvasStream; }
   catch(e) { recCanvas = null; recCtx = null; return null; }
-  var loop = function(){
-    drawRecFrame();
+  /* 限幀：只照錄影幀率畫，不跟螢幕刷新率跑（120Hz 螢幕會多畫一倍，
+     1080x1920 每幀重畫是錄影卡死主因之一） */
+  var frameMs = 1000 / Math.min(m.fps, 60), lastDraw = 0;
+  var loop = function(now){
     recRaf = requestAnimationFrame(loop);
+    if (now - lastDraw < frameMs - 2) return;
+    lastDraw = now;
+    drawRecFrame();
   };
   recRaf = requestAnimationFrame(loop);
   var tracks = canvasStream.getVideoTracks().concat(camStream.getAudioTracks());
   return new MediaStream(tracks);
 }
+var recCanvasStream = null;
 function stopRecCanvas(){
   if (recRaf) cancelAnimationFrame(recRaf);
+  if (recCanvasStream) { recCanvasStream.getTracks().forEach(function(t){ t.stop(); }); recCanvasStream = null; }
   recRaf = null; recCanvas = null; recCtx = null;
 }
 $("recBtn").onclick = function(){
@@ -1145,7 +1152,7 @@ $("recBtn").onclick = function(){
   /* 優先錄 canvas 合成的 9:16 畫面；瀏覽器不支援 captureStream 才退回直接錄鏡頭流 */
   var recStream = startRecCanvas(RES_MODES[resIdx]) || camStream;
   try {
-    recorder = mime ? new MediaRecorder(recStream, { mimeType:mime, videoBitsPerSecond:12000000 })
+    recorder = mime ? new MediaRecorder(recStream, { mimeType:mime, videoBitsPerSecond:(RES_MODES[resIdx].outW >= 1080 ? 8000000 : 5000000), audioBitsPerSecond:128000 })
                     : new MediaRecorder(recStream);
   } catch(err) {
     stopRecCanvas();
@@ -1156,7 +1163,7 @@ $("recBtn").onclick = function(){
   recorder.ondataavailable = function(e){ if (e.data && e.data.size) recChunks.push(e.data); };
   recorder.onstop = onRecordingStopped;
   try {
-    recorder.start(500);
+    recorder.start(1000);
   } catch(err) {
     /* canvas 合成在這支手機啟動不了就退回直接錄鏡頭流，至少錄得下來 */
     stopRecCanvas();
@@ -1165,7 +1172,7 @@ $("recBtn").onclick = function(){
       recChunks = [];
       recorder.ondataavailable = function(e){ if (e.data && e.data.size) recChunks.push(e.data); };
       recorder.onstop = onRecordingStopped;
-      recorder.start(500);
+      recorder.start(1000);
     } catch(e2) { toast("錄影啟動失敗，換個瀏覽器試試"); return; }
   }
   recStart = Date.now();
@@ -1646,7 +1653,7 @@ function matchHeard(transcript){
 var asrMode = "offline"; /* offline | webkit（模型載入失敗備援） */
 var asrState = "idle";   /* idle | loading | ready | failed */
 var asrWorker = null, asrInFlight = 0;
-var asrCtx = null, asrSource = null, asrNode = null, asrPending = [];
+var asrCtx = null, asrSource = null, asrNode = null, asrPending = [], asrPendingLen = 0;
 var asrLoadPromise = null;
 /* 辨識在 Web Worker 跑（asr-worker.js），不跟錄影 canvas 合成搶主執行緒，
    避免錄影忙時跟讀空窗好幾秒。主執行緒只送 PCM、收文字做對齊顯示。 */
@@ -1732,15 +1739,16 @@ function feedOfflinePcm(samples, rate){
   if (!followOn || asrState !== "ready" || !asrWorker) return;
   var pcm = downsampleTo16k(samples, rate);
   asrPending.push(pcm);
-  var total = 0;
-  asrPending.forEach(function(c){ total += c.length; });
-  if (total < 1600) return; /* 累積約 0.1 秒再送 */
-  var merged = new Float32Array(total), off = 0;
+  asrPendingLen += pcm.length;
+  /* 累積約 0.1 秒再送；錄影中改 0.2 秒，辨識解碼次數減半讓路給錄影 */
+  var need = (recorder && recorder.state === "recording") ? 3200 : 1600;
+  if (asrPendingLen < need) return;
+  var merged = new Float32Array(asrPendingLen), off = 0;
   asrPending.forEach(function(c){ merged.set(c, off); off += c.length; });
-  asrPending = [];
-  /* Worker 消化跟不上時丟棄新音訊，避免排隊越積越長、跟讀越來越慢半拍
-     （上限約 3 秒緩衝；正常解碼比即時快，不會觸發） */
-  if (asrInFlight > 30) return;
+  asrPending = []; asrPendingLen = 0;
+  /* Worker 消化跟不上就丟新音訊（上限約 1 秒緩衝，舊版 3 秒太寬鬆，
+     積壓時 Worker 全速解碼跟錄影編碼搶 CPU，整支手機卡死） */
+  if (asrInFlight > 10) return;
   asrInFlight++;
   try {
     asrWorker.postMessage({ type:"pcm", buffer: merged.buffer }, [merged.buffer]);
@@ -1749,7 +1757,7 @@ function feedOfflinePcm(samples, rate){
 function detachOfflineAudio(){
   if (asrNode) { try { asrNode.disconnect(); } catch(e){} asrNode = null; }
   if (asrSource) { try { asrSource.disconnect(); } catch(e){} asrSource = null; }
-  asrPending = [];
+  asrPending = []; asrPendingLen = 0;
 }
 function attachOfflineAudio(){
   if (!followOn || asrMode !== "offline" || asrState !== "ready") return;
@@ -1763,8 +1771,13 @@ function attachOfflineAudio(){
     new MediaStream(camStream.getAudioTracks()));
   var rate = asrCtx.sampleRate;
   if (asrCtx.audioWorklet) {
-    var code = "class P extends AudioWorkletProcessor{process(i){var c=i[0][0];" +
-      "if(c)this.port.postMessage(c.slice(0));return true;}}" +
+    /* 在 worklet 裡先累積約 0.1 秒再送：原本每 128 取樣送一次，
+       一秒幾百則訊息灌爆主執行緒，錄影時跟 canvas 合成搶時間 */
+    var code = "class P extends AudioWorkletProcessor{constructor(){super();this.buf=[];this.n=0;}" +
+      "process(i){var c=i[0][0];if(c){this.buf.push(c.slice(0));this.n+=c.length;" +
+      "if(this.n>=4800){var out=new Float32Array(this.n),o=0;" +
+      "for(var k=0;k<this.buf.length;k++){out.set(this.buf[k],o);o+=this.buf[k].length;}" +
+      "this.buf=[];this.n=0;this.port.postMessage(out,[out.buffer]);}}return true;}}" +
       "registerProcessor('kanzhepai-pcm',P);";
     var url = URL.createObjectURL(new Blob([code], { type:"application/javascript" }));
     asrCtx.audioWorklet.addModule(url).then(function(){
