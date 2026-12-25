@@ -901,7 +901,7 @@ function syncResIdx(){
   $("fpsBtn").textContent = settings.fps === 30 ? "30" : "流暢";
 }
 var recorder = null, recChunks = [], recStart = 0, recTimer = null;
-var recPaused = false, recElapsedBase = 0, recSegmentStart = 0, recFinalDurationSec = 0;
+var recPaused = false, recElapsedBase = 0, recSegmentStart = 0, recFinalDurationSec = 0, recFinalDurationMs = 0;
 function recActive(){ return !!(recorder && (recorder.state === "recording" || recorder.state === "paused")); }
 function recElapsedSec(){
   if (!recSegmentStart) return recElapsedBase;
@@ -1257,7 +1257,7 @@ $("recBtn").onclick = function(){
     } catch(e2) { toast("錄影啟動失敗，換個瀏覽器試試"); return; }
   }
   recStart = Date.now(); recSegmentStart = recStart;
-  recElapsedBase = 0; recPaused = false; recFinalDurationSec = 0;
+  recElapsedBase = 0; recPaused = false; recFinalDurationSec = 0; recFinalDurationMs = 0;
   $("recBadge").classList.remove("paused");
   $("recBtn").classList.add("recording");
   syncPauseBtn();
@@ -1279,7 +1279,9 @@ $("recBtn").onclick = function(){
   if (followOn && asrMode === "webkit") restartRecogSoon(500);
 };
 function stopRecording(){
-  recFinalDurationSec = Math.max(1, Math.round(recElapsedSec()));
+  var elapsed = recElapsedSec(); /* 已扣除暫停時間 */
+  recFinalDurationSec = Math.max(1, Math.round(elapsed));
+  recFinalDurationMs = Math.max(1, Math.round(elapsed * 1000));
   if (recActive()) recorder.stop(); /* paused 狀態也能直接 stop 存檔 */
   clearInterval(recTimer);
   recPaused = false; recSegmentStart = 0;
@@ -1338,19 +1340,446 @@ function captureThumb(){
     return c.toDataURL("image/jpeg", 0.72);
   } catch(e) { return ""; }
 }
+/* ---------- 錄影時長標籤修復 ---------- */
+/* MediaRecorder 錄出的 mp4/webm 常缺 duration metadata：手機播放器會自己算，
+   但上傳系統只看標籤，讀到 0/1 秒就卡住。存檔與下載前把實際秒數（已扣暫停）
+   寫回標籤：mp4 原地改 mvhd/tkhd/mdhd（另含 mehd/elst），webm 在 Info 寫入
+   EBML Duration 並校正 SeekHead/Cues 位移。只讀寫檔頭（mp4 只讀 moov），
+   不整支載入記憶體；任何一步失敗都退回原 blob，不擋存檔/下載。 */
+function blobBytes(blob, start, end){
+  return new Promise(function(resolve, reject){
+    var part = blob.slice(start, end);
+    if (part.arrayBuffer) {
+      part.arrayBuffer().then(function(b){ resolve(new Uint8Array(b)); }, reject);
+      return;
+    }
+    var r = new FileReader();
+    r.onload = function(){ resolve(new Uint8Array(r.result)); };
+    r.onerror = function(){ reject(r.error || new Error("read failed")); };
+    r.readAsArrayBuffer(part);
+  });
+}
+function concatBytes(parts){
+  var total = 0, i;
+  for (i = 0; i < parts.length; i++) total += parts[i].length;
+  var out = new Uint8Array(total), o = 0;
+  for (i = 0; i < parts.length; i++) { out.set(parts[i], o); o += parts[i].length; }
+  return out;
+}
+function readU32(b, o){
+  return b[o] * 16777216 + b[o+1] * 65536 + b[o+2] * 256 + b[o+3];
+}
+function readU64(b, o){
+  var hi = readU32(b, o), lo = readU32(b, o + 4);
+  var v = hi * 4294967296 + lo;
+  if (v > 9007199254740991) throw new Error("u64 too large");
+  return v;
+}
+function writeU32(b, o, v){
+  v = Math.min(Math.max(Math.round(v), 0), 4294967295);
+  b[o] = Math.floor(v / 16777216) % 256;
+  b[o+1] = Math.floor(v / 65536) % 256;
+  b[o+2] = Math.floor(v / 256) % 256;
+  b[o+3] = v % 256;
+}
+function writeU64(b, o, v){
+  v = Math.max(Math.round(v), 0);
+  writeU32(b, o, Math.floor(v / 4294967296));
+  writeU32(b, o + 4, v % 4294967296);
+}
+
+/* ----- mp4：原地改 duration 欄位，不改變檔案長度 ----- */
+function mp4BoxType(b, o){
+  return String.fromCharCode(b[o], b[o+1], b[o+2], b[o+3]);
+}
+function patchMp4DurationField(b, off, is64, value, boxEnd){
+  if (off < 0 || off + (is64 ? 8 : 4) > boxEnd) throw new Error("bad mp4 duration field");
+  if (is64) writeU64(b, off, value); else writeU32(b, off, value);
+}
+function parseMp4Boxes(b, start, end, ctx){
+  var o = start;
+  while (o < end) {
+    if (o + 8 > end) throw new Error("bad mp4 box");
+    var size = readU32(b, o), type = mp4BoxType(b, o + 4), header = 8;
+    if (size === 1) {
+      if (o + 16 > end) throw new Error("bad mp4 largesize");
+      size = readU64(b, o + 8); header = 16;
+    } else if (size === 0) size = end - o;
+    if (size < header || o + size > end) throw new Error("bad mp4 box size");
+    var c = o + header, cEnd = o + size, ver = c < cEnd ? b[c] : 0;
+    if (type === "mvhd" || type === "mdhd") {
+      var tsOff = c + (ver === 1 ? 20 : 12);
+      if (tsOff + 4 > cEnd) throw new Error("bad mvhd/mdhd");
+      var timescale = readU32(b, tsOff);
+      if (timescale > 0) {
+        patchMp4DurationField(b, tsOff + 4, ver === 1, ctx.durationSec * timescale, cEnd);
+        ctx.patched++;
+      }
+    } else if (type === "tkhd") {
+      if (ctx.movieTimescale > 0) {
+        patchMp4DurationField(b, c + (ver === 1 ? 28 : 20), ver === 1,
+                              ctx.durationSec * ctx.movieTimescale, cEnd);
+        ctx.patched++;
+      }
+    } else if (type === "mehd") { /* fragmented mp4 的總時長 */
+      if (ctx.movieTimescale > 0) {
+        patchMp4DurationField(b, c + 4, ver === 1,
+                              ctx.durationSec * ctx.movieTimescale, cEnd);
+        ctx.patched++;
+      }
+    } else if (type === "elst") {
+      if (ctx.movieTimescale > 0 && c + 8 <= cEnd && readU32(b, c + 4) === 1) {
+        patchMp4DurationField(b, c + 8, ver === 1,
+                              ctx.durationSec * ctx.movieTimescale, cEnd);
+        ctx.patched++;
+      }
+    } else if (type === "moov" || type === "trak" || type === "mdia" ||
+               type === "edts" || type === "mvex") {
+      parseMp4Boxes(b, c, cEnd, ctx);
+    } else if (type === "meta") {
+      if (c + 4 > cEnd) throw new Error("bad meta");
+      parseMp4Boxes(b, c + 4, cEnd, ctx);
+    }
+    o += size;
+  }
+}
+function fixMp4Blob(blob, durationSec){
+  var offset = 0, guard = 0;
+  function step(){
+    if (offset + 8 > blob.size || guard++ > 100000) return Promise.resolve(blob);
+    return blobBytes(blob, offset, Math.min(blob.size, offset + 16)).then(function(head){
+      if (head.length < 8) return blob;
+      var size = readU32(head, 0), type = mp4BoxType(head, 4), header = 8;
+      if (size === 1) {
+        if (head.length < 16) return blob;
+        size = readU64(head, 8); header = 16;
+      } else if (size === 0) size = blob.size - offset;
+      if (size < header || offset + size > blob.size) return blob;
+      if (type !== "moov") { offset += size; return step(); }
+      var moovStart = offset, moovSize = size, moovHeader = header;
+      return blobBytes(blob, moovStart, moovStart + moovSize).then(function(moov){
+        var ctx = { durationSec: durationSec, movieTimescale: 0, patched: 0 };
+        /* 先找 mvhd timescale，tkhd/mehd/elst 的 duration 都用它計 */
+        var o = moovHeader;
+        while (o + 8 <= moov.length) {
+          var bs = readU32(moov, o), bt = mp4BoxType(moov, o + 4), bh = 8;
+          if (bs === 1) { bs = readU64(moov, o + 8); bh = 16; }
+          else if (bs === 0) bs = moov.length - o;
+          if (bs < bh || o + bs > moov.length) throw new Error("bad moov child");
+          if (bt === "mvhd") {
+            var c = o + bh, tsOff = c + (moov[c] === 1 ? 20 : 12);
+            if (tsOff + 4 <= o + bs) ctx.movieTimescale = readU32(moov, tsOff);
+            break;
+          }
+          o += bs;
+        }
+        parseMp4Boxes(moov, moovHeader, moov.length, ctx);
+        if (!ctx.patched) return blob;
+        return new Blob([blob.slice(0, moovStart), moov,
+                         blob.slice(moovStart + moovSize)],
+                        { type: blob.type || "video/mp4" });
+      });
+    });
+  }
+  return step();
+}
+
+/* ----- webm：EBML 寫入 Duration ----- */
+function ebmlIdLen(first){
+  if (first & 0x80) return 1;
+  if (first & 0x40) return 2;
+  if (first & 0x20) return 3;
+  if (first & 0x10) return 4;
+  return 0;
+}
+function ebmlSizeLen(first){
+  for (var len = 1; len <= 8; len++)
+    if (first & (0x80 >> (len - 1))) return len;
+  return 0;
+}
+function peekEbmlId(b, o){
+  if (o >= b.length) return 0;
+  var len = ebmlIdLen(b[o]);
+  if (!len || o + len > b.length) return 0;
+  var id = 0;
+  for (var i = 0; i < len; i++) id = id * 256 + b[o + i];
+  return id;
+}
+function readEbmlElement(b, o, end){
+  var idLen = o < end ? ebmlIdLen(b[o]) : 0;
+  if (!idLen || o + idLen >= end) throw new Error("bad ebml id");
+  var id = 0, i;
+  for (i = 0; i < idLen; i++) id = id * 256 + b[o + i];
+  var sizeOff = o + idLen, sizeLen = ebmlSizeLen(b[sizeOff]);
+  if (!sizeLen || sizeOff + sizeLen > end) throw new Error("bad ebml size");
+  var value = b[sizeOff] & (0xff >> sizeLen);
+  for (i = 1; i < sizeLen; i++) value = value * 256 + b[sizeOff + i];
+  var unknown = value === Math.pow(2, 7 * sizeLen) - 1;
+  var contentStart = sizeOff + sizeLen;
+  var contentEnd = unknown ? end : contentStart + value;
+  if (contentEnd > end) throw new Error("ebml element overruns");
+  return { id:id, idLen:idLen, sizeLen:sizeLen, size:value, unknown:unknown,
+           start:o, contentStart:contentStart, contentEnd:contentEnd, end:contentEnd };
+}
+function encodeEbmlSize(value, minLen){
+  var len = minLen || 1;
+  while (value >= Math.pow(2, 7 * len) - 1) len++;
+  var out = new Uint8Array(len);
+  for (var i = len - 1; i >= 0; i--) { out[i] = value % 256; value = Math.floor(value / 256); }
+  out[0] |= 0x80 >> (len - 1);
+  return out;
+}
+function encodeEbmlUint(value, len){
+  if (!len) { len = 1; while (value >= Math.pow(256, len)) len++; }
+  if (value >= Math.pow(256, len)) return null;
+  var out = new Uint8Array(len);
+  for (var i = len - 1; i >= 0; i--) { out[i] = value % 256; value = Math.floor(value / 256); }
+  return out;
+}
+function readEbmlUint(b, start, end){
+  var v = 0;
+  for (var i = start; i < end; i++) v = v * 256 + b[i];
+  if (v > 9007199254740991) throw new Error("ebml uint too large");
+  return v;
+}
+function float64Bytes(v){
+  var b = new Uint8Array(8);
+  new DataView(b.buffer).setFloat64(0, v, false);
+  return b;
+}
+/* 重建 SeekHead：插入 Duration 後，Info 之後的元素位移 infoDelta，
+   SeekHead 本身長度若變（k）再疊加；回傳新 bytes 與 Cues 原始位置 */
+function rebuildSeekHead(head, seekHead, segDataStart, info, infoDelta, k){
+  var parts = [], cuesPos = null, o = seekHead.contentStart;
+  while (o < seekHead.contentEnd) {
+    var el = readEbmlElement(head, o, seekHead.contentEnd);
+    if (el.id !== 0x4DBB) { /* Seek 以外照抄；CRC 改 Void（內容已變，CRC 會失效） */
+      var copy = head.slice(el.start, el.end);
+      if (el.id === 0xBF) copy[0] = 0xEC;
+      parts.push(copy); o = el.end; continue;
+    }
+    var childs = [], so = el.contentStart;
+    while (so < el.contentEnd) {
+      var cel = readEbmlElement(head, so, el.contentEnd);
+      childs.push(cel); so = cel.end;
+    }
+    var seekId = null, pos = null, i;
+    for (i = 0; i < childs.length; i++) {
+      if (childs[i].id === 0x53AB)
+        seekId = head.slice(childs[i].contentStart, childs[i].contentEnd);
+      else if (childs[i].id === 0x53AC)
+        pos = readEbmlUint(head, childs[i].contentStart, childs[i].contentEnd);
+    }
+    if (seekId && seekId.length === 4 && seekId[0] === 0x1C && seekId[1] === 0x53 &&
+        seekId[2] === 0xBB && seekId[3] === 0x6B) cuesPos = pos;
+    var sparts = [];
+    for (i = 0; i < childs.length; i++) {
+      var ch = childs[i];
+      if (ch.id === 0x53AC && pos !== null) {
+        var adj = pos;
+        if (pos >= info.end - segDataStart) adj = pos + infoDelta + k;
+        else if (pos >= seekHead.end - segDataStart) adj = pos + k;
+        var enc = encodeEbmlUint(adj, ch.contentEnd - ch.contentStart) ||
+                  encodeEbmlUint(adj, 0);
+        sparts.push(concatBytes([head.slice(ch.start, ch.start + ch.idLen),
+                                 encodeEbmlSize(enc.length), enc]));
+      } else {
+        var c2 = head.slice(ch.start, ch.end);
+        if (ch.id === 0xBF) c2[0] = 0xEC;
+        sparts.push(c2);
+      }
+    }
+    var seekContent = concatBytes(sparts);
+    parts.push(concatBytes([head.slice(el.start, el.start + el.idLen),
+                            encodeEbmlSize(seekContent.length), seekContent]));
+    o = el.end;
+  }
+  var content = concatBytes(parts);
+  return { bytes: concatBytes([head.slice(seekHead.start, seekHead.start + seekHead.idLen),
+                                encodeEbmlSize(content.length), content]),
+           cuesPos: cuesPos };
+}
+/* Cues 裡的 CueClusterPosition 跟著位移；長度不變才改，改不了就放棄（不擋主修復） */
+function patchCuesBytes(b, delta){
+  var root = readEbmlElement(b, 0, b.length);
+  if (root.id !== 0x1C53BB6B || root.end !== b.length || root.unknown) return null;
+  var out = b.slice(), patched = 0, o = root.contentStart;
+  while (o < root.contentEnd) {
+    var point = readEbmlElement(b, o, root.contentEnd);
+    if (point.id === 0xBB) {
+      var p = point.contentStart;
+      while (p < point.contentEnd) {
+        var tp = readEbmlElement(b, p, point.contentEnd);
+        if (tp.id === 0xB7) {
+          var q = tp.contentStart;
+          while (q < tp.contentEnd) {
+            var cp = readEbmlElement(b, q, tp.contentEnd);
+            if (cp.id === 0xF1) {
+              var v = readEbmlUint(b, cp.contentStart, cp.contentEnd);
+              var enc = encodeEbmlUint(v + delta, cp.contentEnd - cp.contentStart);
+              if (!enc) return null;
+              out.set(enc, cp.contentStart); patched++;
+            }
+            q = cp.end;
+          }
+        }
+        p = tp.end;
+      }
+    }
+    o = point.end;
+  }
+  return patched ? out : null;
+}
+function fixWebmBlob(blob, durationMs){
+  var headLen = Math.min(blob.size, 1048576);
+  return blobBytes(blob, 0, headLen).then(function(head){
+    var ebmlEl = readEbmlElement(head, 0, head.length);
+    if (ebmlEl.id !== 0x1A45DFA3 || ebmlEl.unknown) return blob;
+    var segment = readEbmlElement(head, ebmlEl.end, head.length);
+    if (segment.id !== 0x18538067 || segment.start !== ebmlEl.end) return blob;
+    var segDataStart = segment.contentStart;
+    var children = [], o = segDataStart, clusterStart = -1;
+    while (o < head.length) {
+      if (peekEbmlId(head, o) === 0x1F43B675) { clusterStart = o; break; }
+      var el = readEbmlElement(head, o, head.length);
+      if (el.unknown) return blob;
+      children.push(el); o = el.end;
+    }
+    if (clusterStart < 0) {
+      if (headLen < blob.size || o !== head.length) return blob;
+      clusterStart = head.length;
+    }
+    var info = null, seekHead = null, i;
+    for (i = 0; i < children.length; i++) {
+      if (children[i].id === 0x1549A966 && !info) info = children[i];
+      if (children[i].id === 0x114D9B74 && !seekHead) seekHead = children[i];
+    }
+    if (!info) return blob;
+    var timestampScale = 1000000, durationEl = null, p = info.contentStart;
+    while (p < info.contentEnd) {
+      var ie = readEbmlElement(head, p, info.contentEnd);
+      if (ie.id === 0x2AD7B1)
+        timestampScale = readEbmlUint(head, ie.contentStart, ie.contentEnd);
+      else if (ie.id === 0x4489) durationEl = ie;
+      p = ie.end;
+    }
+    if (!timestampScale) return blob;
+    var durationValue = durationMs * 1000000 / timestampScale;
+    var type = blob.type || "video/webm";
+    if (durationEl) { /* 已有 Duration：原地覆寫，不位移任何東西 */
+      var dlen = durationEl.contentEnd - durationEl.contentStart;
+      if (dlen !== 4 && dlen !== 8) return blob;
+      var fixedHead = head.slice(0, clusterStart);
+      var dv = new DataView(fixedHead.buffer, fixedHead.byteOffset, fixedHead.byteLength);
+      if (dlen === 8) dv.setFloat64(durationEl.contentStart, durationValue, false);
+      else dv.setFloat32(durationEl.contentStart, durationValue, false);
+      p = info.contentStart;
+      while (p < info.contentEnd) {
+        var ce = readEbmlElement(head, p, info.contentEnd);
+        if (ce.id === 0xBF) fixedHead[ce.start] = 0xEC;
+        p = ce.end;
+      }
+      return new Blob([fixedHead, blob.slice(clusterStart)], { type: type });
+    }
+    /* 插入 Duration 到 Info 結尾 */
+    var infoContent = head.slice(info.contentStart, info.contentEnd);
+    p = info.contentStart;
+    while (p < info.contentEnd) {
+      var ce2 = readEbmlElement(head, p, info.contentEnd);
+      if (ce2.id === 0xBF) infoContent[ce2.start - info.contentStart] = 0xEC;
+      p = ce2.end;
+    }
+    var durationBytes = concatBytes([new Uint8Array([0x44, 0x89, 0x88]),
+                                     float64Bytes(durationValue)]);
+    var newInfoContent = concatBytes([infoContent, durationBytes]);
+    var newInfo = concatBytes([head.slice(info.start, info.start + info.idLen),
+                               encodeEbmlSize(newInfoContent.length), newInfoContent]);
+    var infoDelta = newInfo.length - (info.end - info.start);
+    var newSeekHead = null, seekDelta = 0, cuesPos = null;
+    if (seekHead && seekHead.start < info.start) {
+      var k = 0, rebuilt = null;
+      for (i = 0; i < 5; i++) {
+        rebuilt = rebuildSeekHead(head, seekHead, segDataStart, info, infoDelta, k);
+        var k2 = rebuilt.bytes.length - (seekHead.end - seekHead.start);
+        if (k2 === k) break;
+        k = k2;
+      }
+      newSeekHead = rebuilt.bytes; seekDelta = k; cuesPos = rebuilt.cuesPos;
+    }
+    var delta = infoDelta + seekDelta;
+    var segHeader = segment.unknown
+      ? head.slice(segment.start, segment.contentStart)
+      : concatBytes([head.slice(segment.start, segment.start + segment.idLen),
+                     encodeEbmlSize(segment.size + delta, segment.sizeLen)]);
+    var parts = [head.slice(0, ebmlEl.end), segHeader];
+    for (i = 0; i < children.length; i++) {
+      if (children[i] === info) parts.push(newInfo);
+      else if (children[i] === seekHead && newSeekHead) parts.push(newSeekHead);
+      else parts.push(head.slice(children[i].start, children[i].end));
+    }
+    var newHead = concatBytes(parts);
+    var headFixed = new Blob([newHead, blob.slice(clusterStart)], { type: type });
+    if (cuesPos === null || !delta) return headFixed;
+    var cuesStart = segDataStart + cuesPos;
+    if (cuesStart <= clusterStart || cuesStart + 4 > blob.size) return headFixed;
+    return blobBytes(blob, cuesStart, Math.min(blob.size, cuesStart + 16))
+      .then(function(ch){
+        if (peekEbmlId(ch, 0) !== 0x1C53BB6B) return headFixed;
+        var idLen = ebmlIdLen(ch[0]), sizeLen = ebmlSizeLen(ch[idLen]);
+        if (!sizeLen || idLen + sizeLen > ch.length) return headFixed;
+        var size = ch[idLen] & (0xff >> sizeLen), j;
+        for (j = 1; j < sizeLen; j++) size = size * 256 + ch[idLen + j];
+        if (size === Math.pow(2, 7 * sizeLen) - 1) return headFixed;
+        var total = idLen + sizeLen + size;
+        if (total > 67108864 || cuesStart + total > blob.size) return headFixed;
+        return blobBytes(blob, cuesStart, cuesStart + total).then(function(cues){
+          var patched = patchCuesBytes(cues, delta);
+          if (!patched) return headFixed;
+          return new Blob([newHead, blob.slice(clusterStart, cuesStart), patched,
+                           blob.slice(cuesStart + total)], { type: type });
+        });
+      })
+      .catch(function(){ return headFixed; });
+  });
+}
+/* 入口：依檔頭 magic 判斷格式（ext/type 只作後備）；永遠 resolve，失敗退回原 blob */
+function fixVideoDuration(blob, durationMs, ext){
+  if (!blob || !blob.size || !durationMs || durationMs <= 0)
+    return Promise.resolve(blob);
+  return blobBytes(blob, 0, Math.min(16, blob.size)).then(function(head){
+    var isWebm = head.length >= 4 && head[0] === 0x1A && head[1] === 0x45 &&
+                 head[2] === 0xDF && head[3] === 0xA3;
+    var isMp4 = head.length >= 8 && mp4BoxType(head, 4) === "ftyp";
+    if (!isWebm && !isMp4) {
+      var t = (blob.type || "") + " " + (ext || "");
+      if (/webm/i.test(t)) isWebm = true;
+      else if (/mp4|mov/i.test(t)) isMp4 = true;
+      else return blob;
+    }
+    return isWebm ? fixWebmBlob(blob, durationMs)
+                  : fixMp4Blob(blob, durationMs / 1000);
+  }).then(function(fixed){
+    return fixed && fixed.size ? fixed : blob;
+  }).catch(function(){ return blob; });
+}
+
 function onRecordingStopped(){
   var thumb = captureThumb();
   var durationSec = recFinalDurationSec || Math.max(1, Math.round(recElapsedSec()));
+  var durationMs = recFinalDurationMs || durationSec * 1000;
   stopRecCanvas();
   var type = (recorder && recorder.mimeType) || "video/mp4";
   lastVideoExt = type.indexOf("webm") >= 0 ? "webm" : "mp4";
-  var blob = new Blob(recChunks, { type:type });
+  var ext = lastVideoExt;
+  var rawBlob = new Blob(recChunks, { type:type });
+  /* 存進相簿前先修時長標籤（失敗退回原檔），之後下載上傳才不會顯示 0/1 秒 */
+  fixVideoDuration(rawBlob, durationMs, ext).then(function(blob){
   if (lastVideoUrl) URL.revokeObjectURL(lastVideoUrl);
   lastVideoUrl = URL.createObjectURL(blob);
   var rec = { id: Date.now() + "-" + Math.floor(Math.random() * 1e6),
               blob: blob, thumb: thumb, createdAt: Date.now(),
-              durationSec: durationSec, size: blob.size,
-              ext: lastVideoExt, type: type };
+              durationSec: durationSec, durationMs: durationMs, size: blob.size,
+              ext: ext, type: type };
   albumAdd(rec).then(function(){
     refreshAlbumBtn();
     toast("錄好了，已存進相簿"); // 下載/刪除由使用者自己點相簿操作，不自動跳彈窗
@@ -1364,6 +1793,7 @@ function onRecordingStopped(){
       [{ label:"下載影片", cls:"btn-dark", fn:function(){ downloadBlob(lastVideoUrl, videoFilename(rec)); } },
        { label:"知道了" }]);
   });
+  });
 }
 function videoFilename(rec){
   var d = new Date(rec ? rec.createdAt : Date.now());
@@ -1376,6 +1806,15 @@ function downloadBlob(url, fname){
   var a = document.createElement("a");
   a.href = url; a.download = fname;
   document.body.appendChild(a); a.click(); a.remove();
+}
+/* 相簿既有影片（修標籤功能上線前錄的）下載時也先修時長標籤再下載 */
+function downloadRecVideo(rec){
+  var durationMs = rec.durationMs || (rec.durationSec || 0) * 1000;
+  return fixVideoDuration(rec.blob, durationMs, rec.ext).then(function(fixed){
+    var url = URL.createObjectURL(fixed);
+    downloadBlob(url, videoFilename(rec));
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 10000);
+  });
 }
 function fmtSize(bytes){
   if (!bytes) return "0 MB";
@@ -1393,11 +1832,18 @@ function showVideoModal(title, rec, url){
     (rec ? '<div class="video-meta">' + fmtWhen(rec.createdAt) + " · " +
            fmtClock(rec.durationSec || 0) + " · " + fmtSize(rec.size) + "</div>" : "") +
     '<div class="m-btns">' +
-    '<a class="btn btn-dark" style="text-align:center;text-decoration:none" download="' +
-      videoFilename(rec) + '" href="' + url + '">下載影片</a>' +
+    '<button class="btn btn-dark" id="videoDownload">下載影片</button>' +
     (rec && rec.id ? '<button class="btn btn-danger" id="videoDelete">刪除這支</button>' : "") +
     '<button class="btn btn-light" id="videoClose">關閉</button></div>';
   modalBox.querySelector("#videoClose").onclick = closeModal;
+  var dlBtn = modalBox.querySelector("#videoDownload");
+  if (dlBtn) dlBtn.onclick = function(){
+    if (!rec || !rec.blob) { downloadBlob(url, videoFilename(rec)); return; }
+    dlBtn.disabled = true; dlBtn.textContent = "處理中…";
+    downloadRecVideo(rec).then(function(){
+      dlBtn.disabled = false; dlBtn.textContent = "下載影片";
+    });
+  };
   var del = modalBox.querySelector("#videoDelete");
   if (del) del.onclick = function(){ confirmDeleteVideo(rec); };
   modalMask.classList.add("on");
@@ -1619,11 +2065,8 @@ $("albumSelDownload").onclick = function(){
       return;
     }
     var rec = list[i++];
-    var url = URL.createObjectURL(rec.blob);
-    downloadBlob(url, videoFilename(rec));
-    /* 逐支間隔觸發，避免瀏覽器擋連續下載；URL 延後釋放讓下載先啟動 */
-    setTimeout(function(){ URL.revokeObjectURL(url); }, 10000);
-    setTimeout(next, 700);
+    /* 每支先修時長標籤再下載；逐支間隔觸發，避免瀏覽器擋連續下載 */
+    downloadRecVideo(rec).then(function(){ setTimeout(next, 700); });
   };
   next();
 };
