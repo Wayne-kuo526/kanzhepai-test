@@ -238,6 +238,27 @@
   .album-head .page-title{ flex:1; margin:0 0 0 8px; }
   .album-clear{ color:var(--red); font-size:16px; font-weight:700; padding:10px 14px; }
   .album-clear:disabled{ opacity:.35; }
+  .album-select-btn{ color:var(--accent); font-size:16px; font-weight:700; padding:10px 8px; }
+  .album-select-btn:disabled{ opacity:.35; }
+  .album-item .check{ position:absolute; right:8px; top:8px; width:26px; height:26px;
+    border-radius:50%; border:2px solid rgba(255,255,255,.9); background:rgba(0,0,0,.35);
+    color:transparent; display:none; align-items:center; justify-content:center;
+    font-size:16px; font-weight:800; line-height:1; z-index:2; }
+  #view-album.selecting .album-item .check{ display:flex; }
+  .album-item.selected{ outline:3px solid var(--accent); outline-offset:-3px; }
+  .album-item.selected img,.album-item.selected video{ opacity:.72; }
+  .album-item.selected .check{ background:var(--accent); color:var(--accent-ink);
+    border-color:var(--accent); }
+  .album-actions{ flex:none; display:none; align-items:center; gap:10px;
+    padding:12px 18px calc(16px + var(--bottom-pad)); background:var(--card);
+    border-top:1px solid rgba(0,0,0,.08); }
+  #view-album.selecting .album-actions{ display:flex; }
+  .album-actions .sel-count{ flex:1; font-weight:700; font-size:15px; }
+  .album-actions button{ padding:11px 16px; border-radius:999px; font-weight:700; font-size:15px; }
+  .album-actions button:disabled{ opacity:.35; }
+  #albumSelAll{ background:rgba(0,0,0,.07); color:var(--ink); }
+  #albumSelDownload{ background:var(--accent); color:var(--accent-ink); }
+  #albumSelDelete{ background:var(--red); color:#fff; }
   .album-usage{ flex:none; margin:0 18px 12px; color:var(--sub); font-size:14px; line-height:1.6; }
   #albumGrid{ flex:1; overflow-y:auto; padding:2px 18px calc(30px + var(--bottom-pad));
     display:grid; grid-template-columns:repeat(3,1fr); gap:10px; align-content:start;
@@ -258,6 +279,13 @@
   .rec-btn i{ display:block; width:100%; height:100%; border-radius:50%; background:#ff3b30;
     transition:border-radius .2s ease, transform .2s ease; }
   .rec-btn.recording i{ border-radius:22%; transform:scale(.62); }
+  .cam-bottom{ position:relative; }
+  .pause-btn{ position:absolute; left:calc(50% - 97px);
+    bottom:calc(33px + var(--bottom-pad)); width:52px; height:52px; border-radius:50%;
+    border:2px solid rgba(255,255,255,.75); background:rgba(255,255,255,.14);
+    color:#fff; display:none; align-items:center; justify-content:center; padding:0; }
+  .pause-btn.on{ display:flex; }
+  .rec-badge.paused i{ animation:listenPulse 1s ease-in-out infinite; }
   .flip-btn{ width:56px; height:56px; color:#fff; padding:0; display:inline-flex; align-items:center; justify-content:center; background:none; border:none; }
   .cam-msg{ position:absolute; inset:0; display:none; flex-direction:column; align-items:center;
     justify-content:center; gap:16px; padding:34px; text-align:center; color:#fff;
@@ -421,6 +449,7 @@
   </div>
   <div class="cam-bottom">
     <button class="album-btn" id="albumBtn">相簿</button>
+    <button class="pause-btn" id="pauseBtn" aria-label="暫停錄影"></button>
     <button class="rec-btn" id="recBtn" aria-label="錄影"><i></i></button>
     <button class="flip-btn" id="flipBtn" aria-label="翻轉鏡頭"><svg width="48" height="48" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 80 V36 Q10 28 18 28 H34 L41 16 H59 L66 28 H82 Q90 28 90 36 V80 Q90 87 82 87 H18 Q10 87 10 80"/><path d="M36.6 65.8 A15.5 15.5 0 0 1 62.7 49.1"/><path d="M63.4 50.3 A15.5 15.5 0 0 1 37.3 66.9"/><path d="M63.5 50.3 L55 50.3 L63.5 58.8 Z" fill="currentColor" stroke="none"/><path d="M36.5 65.8 L45 65.8 L36.5 57.3 Z" fill="currentColor" stroke="none"/></svg></button>
   </div>
@@ -431,11 +460,18 @@
 <section id="view-album" class="view">
   <div class="album-head">
     <button class="back-btn" id="albumBack"><span class="arrow">⬅</span></button>
-    <h1 class="page-title">相簿</h1>
+    <h1 class="page-title" id="albumTitle">相簿</h1>
+    <button class="album-select-btn" id="albumSelectBtn">多選</button>
     <button class="album-clear" id="albumClear">清空</button>
   </div>
   <p class="album-usage" id="albumUsage"></p>
   <div id="albumGrid"></div>
+  <div class="album-actions" id="albumActions">
+    <span class="sel-count" id="albumSelCount">已選 0 支</span>
+    <button id="albumSelAll">全選</button>
+    <button id="albumSelDownload" disabled>下載</button>
+    <button id="albumSelDelete" disabled>刪除</button>
+  </div>
 </section>
 
 <div class="modal-mask" id="modalMask">
@@ -865,6 +901,27 @@ function syncResIdx(){
   $("fpsBtn").textContent = settings.fps === 30 ? "30" : "流暢";
 }
 var recorder = null, recChunks = [], recStart = 0, recTimer = null;
+var recPaused = false, recElapsedBase = 0, recSegmentStart = 0, recFinalDurationSec = 0;
+function recActive(){ return !!(recorder && (recorder.state === "recording" || recorder.state === "paused")); }
+function recElapsedSec(){
+  if (!recSegmentStart) return recElapsedBase;
+  return recElapsedBase + (recPaused ? 0 : (Date.now() - recSegmentStart) / 1000);
+}
+function pauseSupported(){
+  return !!(window.MediaRecorder && MediaRecorder.prototype &&
+            typeof MediaRecorder.prototype.pause === "function" &&
+            typeof MediaRecorder.prototype.resume === "function");
+}
+function syncPauseBtn(){
+  var b = $("pauseBtn");
+  if (!b) return;
+  var show = recActive() && pauseSupported();
+  b.classList.toggle("on", show);
+  b.innerHTML = recPaused
+    ? '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4 L20 12 L7 20 Z"/></svg>'
+    : '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1"/><rect x="14" y="4" width="5" height="16" rx="1"/></svg>';
+  b.setAttribute("aria-label", recPaused ? "繼續錄影" : "暫停錄影");
+}
 var lastVideoUrl = null, lastVideoExt = "mp4";
 
 function camError(msg){
@@ -980,7 +1037,7 @@ $("openCameraBtn").onclick = function(){
   openCamera(s);
 };
 $("camBack").onclick = function(){
-  if (recorder && recorder.state === "recording") {
+  if (recActive()) {
     showModal("還在錄影", "要先停止錄影並存檔，還是繼續錄？", [
       { label:"停止並存檔", cls:"btn-dark", fn:function(){ stopRecording(); } },
       { label:"繼續錄" }
@@ -992,17 +1049,17 @@ $("camBack").onclick = function(){
 $("camRetry").onclick = startStream;
 $("camMsgBack").onclick = leaveCamera;
 $("flipBtn").onclick = function(){
-  if (recorder && recorder.state === "recording") { toast("錄影中不能翻轉鏡頭"); return; }
+  if (recActive()) { toast("錄影中不能翻轉鏡頭"); return; }
   facing = facing === "user" ? "environment" : "user";
   startStream();
 };
 $("resBtn").onclick = function(){
-  if (recorder && recorder.state === "recording") { toast("錄影中不能切畫質"); return; }
+  if (recActive()) { toast("錄影中不能切畫質"); return; }
   settings.res = settings.res === 1080 ? 720 : 1080;
   saveSettings(); syncResIdx(); startStream();
 };
 $("fpsBtn").onclick = function(){
-  if (recorder && recorder.state === "recording") { toast("錄影中不能切幀率"); return; }
+  if (recActive()) { toast("錄影中不能切幀率"); return; }
   settings.fps = settings.fps === 60 ? 30 : 60;
   saveSettings(); syncResIdx(); startStream();
 };
@@ -1025,11 +1082,12 @@ window.addEventListener("popstate", function(){
     } else if (modalMask.classList.contains("on")) {
       closeModal(); /* 彈窗先關（等同取消，不儲存/不刪除） */
     } else if (currentView() === "album") {
-      if (albumFrom === "library") { showView("library"); renderLibrary(); }
+      if (albumSelectMode) { exitAlbumSelect(); }
+      else if (albumFrom === "library") { showView("library"); renderLibrary(); }
       else { showView("camera"); }
       refreshAlbumBtn();
     } else if (currentView() === "camera") {
-      if (recorder && recorder.state === "recording") $("camBack").click(); /* 錄影中跳停止確認 */
+      if (recActive()) $("camBack").click(); /* 錄影中跳停止確認 */
       else leaveCamera("library");
     } else if (currentView() === "editor") {
       $("editorBack").click(); /* 有改動跳「是否儲存」彈窗，沒改動回稿件庫 */
@@ -1141,13 +1199,15 @@ function startRecCanvas(m){
        舊版 rAF 限幀（frameMs-2）在 60Hz 螢幕上抖動就跳過一幀，實際只剩約 30-42fps。 */
     var rvfcLoop = function(){
       if (!recCanvas) return;
-      drawRecFrame();
-      try { vTrack.requestFrame(); } catch(e){}
+      if (!recPaused) { /* 暫停時不畫、不送幀，canvas 合成零負載 */
+        drawRecFrame();
+        try { vTrack.requestFrame(); } catch(e){}
+      }
       v.requestVideoFrameCallback(rvfcLoop);
     };
     v.requestVideoFrameCallback(rvfcLoop);
   } else {
-    var loop = function(){ recRaf = requestAnimationFrame(loop); drawRecFrame(); };
+    var loop = function(){ recRaf = requestAnimationFrame(loop); if (!recPaused) drawRecFrame(); };
     recRaf = requestAnimationFrame(loop);
   }
   var tracks = canvasStream.getVideoTracks().concat(camStream.getAudioTracks());
@@ -1160,7 +1220,7 @@ function stopRecCanvas(){
   recRaf = null; recCanvas = null; recCtx = null;
 }
 $("recBtn").onclick = function(){
-  if (recorder && recorder.state === "recording") { stopRecording(); return; }
+  if (recActive()) { stopRecording(); return; }
   if (!camStream) { toast("相機還沒開好，等一下再按"); return; }
   setCamAudioEnabled(true);
   var mime = pickMime();
@@ -1196,14 +1256,17 @@ $("recBtn").onclick = function(){
       recorder.start(1000);
     } catch(e2) { toast("錄影啟動失敗，換個瀏覽器試試"); return; }
   }
-  recStart = Date.now();
+  recStart = Date.now(); recSegmentStart = recStart;
+  recElapsedBase = 0; recPaused = false; recFinalDurationSec = 0;
+  $("recBadge").classList.remove("paused");
   $("recBtn").classList.add("recording");
+  syncPauseBtn();
   $("recBadge").classList.add("on");
   hidePrecheck();
   $("recTime").textContent = "00:00";
   recTimer = setInterval(function(){
-    var el = (Date.now()-recStart)/1000;
-    $("recTime").textContent = fmtClock(Math.floor(el));
+    var el = recElapsedSec(); /* 暫停期間計時凍結 */
+    $("recTime").textContent = (recPaused ? "暫停 " : "") + fmtClock(Math.floor(el));
     if (!recDropWarned && el >= 4 && recCanvas) {
       var actual = recDrawnFrames / el;
       if (actual < recTargetFps * 0.75) {
@@ -1216,12 +1279,46 @@ $("recBtn").onclick = function(){
   if (followOn && asrMode === "webkit") restartRecogSoon(500);
 };
 function stopRecording(){
-  if (recorder && recorder.state === "recording") recorder.stop();
+  recFinalDurationSec = Math.max(1, Math.round(recElapsedSec()));
+  if (recActive()) recorder.stop(); /* paused 狀態也能直接 stop 存檔 */
   clearInterval(recTimer);
+  recPaused = false; recSegmentStart = 0;
   $("recBtn").classList.remove("recording");
   $("recBadge").classList.remove("on");
+  $("recBadge").classList.remove("paused");
+  syncPauseBtn();
   if (followOn && asrMode === "webkit") restartRecogSoon(500);
 }
+$("pauseBtn").onclick = function(){
+  if (!recActive()) return;
+  if (!pauseSupported()) { toast("這個瀏覽器不支援暫停錄影"); return; }
+  try {
+    if (!recPaused && recorder.state === "recording") {
+      recorder.pause();
+      recElapsedBase = recElapsedSec(); /* 先凍結已錄秒數再標記暫停 */
+      recPaused = true;
+      asrPending = []; asrPendingLen = 0; /* 暫停前的殘音訊丟掉，繼續時不誤判 */
+      if (followOn && asrMode === "webkit") {
+        /* 線上辨識先停，繼續錄影再重搶麥克風 */
+        recogGen++;
+        if (recogRestartTimer) { clearTimeout(recogRestartTimer); recogRestartTimer = null; }
+        if (recog) { try { recog.onend = null; recog.onerror = null; recog.stop(); } catch(e){} recog = null; }
+      }
+      $("recBadge").classList.add("paused");
+      $("recTime").textContent = "暫停 " + fmtClock(Math.floor(recElapsedBase));
+      if (followOn) heardStatus("錄影暫停中…按繼續後再念");
+      toast("已暫停，按 ▶ 繼續錄");
+    } else if (recPaused && recorder.state === "paused") {
+      recorder.resume();
+      recPaused = false;
+      recSegmentStart = Date.now();
+      $("recBadge").classList.remove("paused");
+      if (followOn && asrMode === "webkit") restartRecogSoon(400);
+      else if (followOn) heardStatus("聆聽中…開始念吧（聽到的字會顯示在這裡）");
+    }
+  } catch(e) { toast("暫停/繼續失敗，這個瀏覽器可能不支援"); }
+  syncPauseBtn();
+};
 function captureThumb(){
   try {
     var src = null, sw = 0, sh = 0;
@@ -1243,7 +1340,7 @@ function captureThumb(){
 }
 function onRecordingStopped(){
   var thumb = captureThumb();
-  var durationSec = Math.max(1, Math.round((Date.now() - recStart) / 1000));
+  var durationSec = recFinalDurationSec || Math.max(1, Math.round(recElapsedSec()));
   stopRecCanvas();
   var type = (recorder && recorder.mimeType) || "video/mp4";
   lastVideoExt = type.indexOf("webm") >= 0 ? "webm" : "mp4";
@@ -1366,6 +1463,33 @@ function albumClearAll(){
   return albumTx("readwrite", function(store){ return store.clear(); });
 }
 var albumFrom = "camera";
+var albumSelectMode = false, albumSelected = {}, albumList = [], albumDownloading = false;
+function albumSelCount(){ return Object.keys(albumSelected).length; }
+function syncAlbumSelectUi(){
+  var n = albumSelCount();
+  $("view-album").classList.toggle("selecting", albumSelectMode);
+  $("albumTitle").textContent = albumSelectMode ? "已選擇 " + n + " 項" : "相簿";
+  $("albumSelectBtn").textContent = albumSelectMode ? "完成" : "多選";
+  $("albumSelectBtn").disabled = !albumList.length && !albumSelectMode;
+  $("albumClear").style.display = albumSelectMode ? "none" : "";
+  $("albumSelCount").textContent = "已選 " + n + " 支";
+  $("albumSelAll").textContent = (albumList.length && n >= albumList.length) ? "取消全選" : "全選";
+  $("albumSelDownload").disabled = !n || albumDownloading;
+  $("albumSelDownload").textContent = albumDownloading ? "下載中…" : "下載" + (n ? "（" + n + "）" : "");
+  $("albumSelDelete").disabled = !n || albumDownloading;
+  $("albumSelDelete").textContent = "刪除" + (n ? "（" + n + "）" : "");
+  document.querySelectorAll("#albumGrid .album-item").forEach(function(item){
+    item.classList.toggle("selected", !!albumSelected[item.dataset.id]);
+  });
+}
+function enterAlbumSelect(){ albumSelectMode = true; syncAlbumSelectUi(); }
+function exitAlbumSelect(){
+  albumSelectMode = false; albumSelected = {}; syncAlbumSelectUi();
+}
+function toggleAlbumSelect(id){
+  if (albumSelected[id]) delete albumSelected[id]; else albumSelected[id] = true;
+  syncAlbumSelectUi();
+}
 function refreshAlbumBtn(){
   albumAll().then(function(list){
     [$("albumBtn"), $("libAlbumBtn")].forEach(function(btn){
@@ -1381,6 +1505,10 @@ function renderAlbum(){
   var grid = $("albumGrid");
   grid.innerHTML = '<div class="album-empty">讀取中…</div>';
   albumAll().then(function(list){
+    albumList = list;
+    Object.keys(albumSelected).forEach(function(id){
+      if (!list.some(function(r){ return r.id === id; })) delete albumSelected[id];
+    });
     var total = list.reduce(function(sum, r){ return sum + (r.size || 0); }, 0);
     $("albumUsage").textContent = list.length
       ? "共 " + list.length + " 支 · 佔用 " + fmtSize(total) +
@@ -1388,25 +1516,51 @@ function renderAlbum(){
       : "影片會存在這個瀏覽器裡，下載後才會進手機相簿。";
     $("albumClear").disabled = !list.length;
     if (!list.length) {
+      albumSelectMode = false; albumSelected = {};
       grid.innerHTML = '<div class="album-empty">還沒有影片<br>回相機錄第一支吧</div>';
+      syncAlbumSelectUi();
       return;
     }
     grid.innerHTML = "";
     list.forEach(function(rec){
       var item = document.createElement("button");
-      item.className = "album-item";
+      item.className = "album-item" + (albumSelected[rec.id] ? " selected" : "");
+      item.dataset.id = rec.id;
       item.setAttribute("aria-label", fmtWhen(rec.createdAt) + " 的影片");
       item.innerHTML =
         (rec.thumb ? '<img alt="" src="' + rec.thumb + '">' : "<video muted playsinline></video>") +
+        '<span class="check">✓</span>' +
         '<span class="when">' + fmtWhen(rec.createdAt) + "</span>" +
         '<span class="dur">' + fmtClock(rec.durationSec || 0) + "</span>";
+      /* 長按進多選並勾選這支（同稿件庫長按批量）；短按在多選模式切換勾選 */
+      var pressTimer = null, longPressed = false, pressX = 0, pressY = 0;
+      item.addEventListener("pointerdown", function(e){
+        longPressed = false; pressX = e.clientX; pressY = e.clientY;
+        pressTimer = setTimeout(function(){
+          longPressed = true;
+          if (!albumSelectMode) enterAlbumSelect();
+          if (!albumSelected[rec.id]) toggleAlbumSelect(rec.id);
+          if (navigator.vibrate) navigator.vibrate(30);
+        }, 500);
+      });
+      item.addEventListener("pointermove", function(e){
+        if (Math.abs(e.clientX - pressX) > 10 || Math.abs(e.clientY - pressY) > 10)
+          clearTimeout(pressTimer); /* 滑動捲相簿時不誤觸長按 */
+      });
+      ["pointerup","pointercancel","pointerleave"].forEach(function(ev){
+        item.addEventListener(ev, function(){ clearTimeout(pressTimer); });
+      });
+      item.addEventListener("contextmenu", function(e){ e.preventDefault(); });
       item.onclick = function(){
+        if (longPressed) { longPressed = false; return; }
+        if (albumSelectMode) { toggleAlbumSelect(rec.id); return; }
         if (modalVideoUrl) URL.revokeObjectURL(modalVideoUrl);
         modalVideoUrl = URL.createObjectURL(rec.blob);
         showVideoModal("影片", rec, modalVideoUrl);
       };
       grid.appendChild(item);
     });
+    syncAlbumSelectUi();
   }).catch(function(){
     $("albumUsage").textContent = "";
     $("albumClear").disabled = true;
@@ -1414,17 +1568,20 @@ function renderAlbum(){
   });
 }
 $("albumBtn").onclick = function(){
-  if (recorder && recorder.state === "recording") { toast("錄影中不能開相簿"); return; }
+  if (recActive()) { toast("錄影中不能開相簿"); return; }
+  exitAlbumSelect();
   albumFrom = "camera";
   showView("album");
   renderAlbum();
 };
 $("libAlbumBtn").onclick = function(){
+  exitAlbumSelect();
   albumFrom = "library";
   showView("album");
   renderAlbum();
 };
 $("albumBack").onclick = function(){
+  if (albumSelectMode) { exitAlbumSelect(); return; }
   if (albumFrom === "library") { showView("library"); renderLibrary(); }
   else showView("camera");
   refreshAlbumBtn();
@@ -1437,6 +1594,50 @@ $("albumClear").onclick = function(){
           refreshAlbumBtn();
           renderAlbum();
         }).catch(function(){ toast("清空失敗，再試一次"); });
+      } },
+    { label:"取消" }
+  ]);
+};
+$("albumSelectBtn").onclick = function(){
+  if (albumSelectMode) exitAlbumSelect(); else enterAlbumSelect();
+};
+$("albumSelAll").onclick = function(){
+  if (albumSelCount() >= albumList.length) albumSelected = {};
+  else albumList.forEach(function(r){ albumSelected[r.id] = true; });
+  syncAlbumSelectUi();
+};
+$("albumSelDownload").onclick = function(){
+  var list = albumList.filter(function(r){ return albumSelected[r.id]; });
+  if (!list.length || albumDownloading) return;
+  albumDownloading = true; syncAlbumSelectUi();
+  toast("開始下載 " + list.length + " 支；瀏覽器若詢問多次下載，請按允許");
+  var i = 0;
+  var next = function(){
+    if (i >= list.length) {
+      albumDownloading = false; syncAlbumSelectUi();
+      toast("下載完成，共 " + list.length + " 支");
+      return;
+    }
+    var rec = list[i++];
+    var url = URL.createObjectURL(rec.blob);
+    downloadBlob(url, videoFilename(rec));
+    /* 逐支間隔觸發，避免瀏覽器擋連續下載；URL 延後釋放讓下載先啟動 */
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 10000);
+    setTimeout(next, 700);
+  };
+  next();
+};
+$("albumSelDelete").onclick = function(){
+  var list = albumList.filter(function(r){ return albumSelected[r.id]; });
+  if (!list.length) return;
+  showModal("刪除 " + list.length + " 支影片？", "選取的影片都會刪掉，找不回來。還沒下載的請先下載。", [
+    { label:"刪除", cls:"btn-danger", fn:function(){
+        Promise.all(list.map(function(r){ return albumDelete(r.id); })).then(function(){
+          toast("已刪除 " + list.length + " 支");
+          exitAlbumSelect();
+          refreshAlbumBtn();
+          renderAlbum();
+        }).catch(function(){ toast("刪除失敗，再試一次"); renderAlbum(); });
       } },
     { label:"取消" }
   ]);
@@ -1607,7 +1808,7 @@ var recog = null, followOn = false, finalHeard = "";
 var recogGen = 0, recogRestartTimer = null, recogLang = "zh-TW";
 var netErrCount = 0, audioErrCount = 0, heardAnything = false;
 
-function isRecording(){ return !!(recorder && recorder.state === "recording"); }
+function isRecording(){ return !!(recActive()); }
 /* 錄影的音訊軌與語音辨識同時搶麥克風時，安卓上辨識常被靜音、收不到聲音。
    沒在錄影時先把相機的音訊軌關掉，讓辨識獨占麥克風；開始錄影才打開，
    並在錄影啟動後重啟一次辨識（讓辨識在錄影之後重新搶麥克風）。 */
@@ -1739,7 +1940,7 @@ function loadOfflineAsr(){
       } else if (msg.type === "ack") {
         if (asrInFlight > 0) asrInFlight--;
       } else if (msg.type === "result") {
-        if (!followOn || asrMode !== "offline") return;
+        if (!followOn || asrMode !== "offline" || recPaused) return;
         var text = msg.text || "";
         /* 與 App 一致：只用目前這一段，不累積前面的段落 */
         if (normalize(text)) {
@@ -1776,12 +1977,13 @@ function downsampleTo16k(input, rate){
   return out;
 }
 function feedOfflinePcm(samples, rate){
+  if (recPaused) return; /* 暫停時不送辨識、不累積，省 CPU 也不誤推進跟讀 */
   if (!followOn || asrState !== "ready" || !asrWorker) return;
   var pcm = downsampleTo16k(samples, rate);
   asrPending.push(pcm);
   asrPendingLen += pcm.length;
   /* 累積約 0.1 秒再送；錄影中改 0.2 秒，辨識解碼次數減半讓路給錄影 */
-  var need = (recorder && recorder.state === "recording") ? 3200 : 1600;
+  var need = (recActive()) ? 3200 : 1600;
   if (asrPendingLen < need) return;
   var merged = new Float32Array(asrPendingLen), off = 0;
   asrPending.forEach(function(c){ merged.set(c, off); off += c.length; });
@@ -1895,7 +2097,7 @@ function startRecog(){
     if (!heardAnything) heardStatus("聆聽中…開始念吧（聽到的字會顯示在這裡）");
   };
   r.onresult = function(e){
-    if (gen !== recogGen || !followOn) return;
+    if (gen !== recogGen || !followOn || recPaused) return;
     var interim = "", altCandidates = [];
     for (var i = e.resultIndex; i < e.results.length; i++) {
       var res = e.results[i];
@@ -2014,6 +2216,7 @@ function startFixed(){
   var step = function(now){
     if (!fixedOn) return;
     var dt = Math.min(100, now - fixedLast); fixedLast = now;
+    if (recPaused) { fixedRaf = requestAnimationFrame(step); return; } /* 錄影暫停，捲軸跟著停 */
     /* 字/秒換算像素/秒：全文高度除以字數 */
     var pxPerChar = box.scrollHeight / Math.max(1, normScript.length);
     fixedScrollPos += settings.speed * pxPerChar * dt / 1000;
