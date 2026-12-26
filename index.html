@@ -1380,9 +1380,11 @@ function captureThumb(){
 /* ---------- 錄影時長標籤修復 ---------- */
 /* MediaRecorder 錄出的 mp4/webm 常缺 duration metadata：手機播放器會自己算，
    但上傳系統只看標籤，讀到 0/1 秒就卡住。存檔與下載前把實際秒數（已扣暫停）
-   寫回標籤：mp4 原地改 mvhd/tkhd/mdhd（另含 mehd/elst），webm 在 Info 寫入
-   EBML Duration 並校正 SeekHead/Cues 位移。只讀寫檔頭（mp4 只讀 moov），
-   不整支載入記憶體；任何一步失敗都退回原 blob，不擋存檔/下載。 */
+   寫回標籤：mp4 只補 0/缺失的 mvhd/tkhd/mdhd（另含 mehd/elst，已有正確
+   標籤不覆寫，iOS 覆寫會變兩倍時長），webm 在 Info 寫入 EBML Duration
+   並校正 SeekHead/Cues 位移。修後 probe 驗證與計時差太多就退回原檔。
+   只讀寫檔頭（mp4 只讀 moov），不整支載入記憶體；任何一步失敗都退回
+   原 blob，不擋存檔/下載。 */
 function blobBytes(blob, start, end){
   return new Promise(function(resolve, reject){
     var part = blob.slice(start, end);
@@ -1433,6 +1435,28 @@ function patchMp4DurationField(b, off, is64, value, boxEnd){
   if (off < 0 || off + (is64 ? 8 : 4) > boxEnd) throw new Error("bad mp4 duration field");
   if (is64) writeU64(b, off, value); else writeU32(b, off, value);
 }
+function readMp4DurationField(b, off, is64, boxEnd){
+  if (off < 0 || off + (is64 ? 8 : 4) > boxEnd) throw new Error("bad mp4 duration field");
+  return is64 ? readU64(b, off) : readU32(b, off);
+}
+/* 只補 0/缺失（或約 1 秒的佔位值）的 duration。iOS 錄出的 mp4 本來就帶
+   正確標籤，硬覆寫 mvhd/tkhd/mdhd/elst/mehd 會讓播放器把標籤與片段時長
+   疊加，14 秒變 28 秒、播到 14 秒卡住。已有非零值就原樣保留。 */
+function mp4DurationNeedsPatch(existing, timescale, durationSec){
+  if (!(timescale > 0)) return false;
+  if (!existing) return true;
+  var existingSec = existing / timescale;
+  return existingSec <= 1.01 && durationSec > 2.5;
+}
+function maybePatchMp4Duration(b, off, is64, timescale, ctx, boxEnd){
+  var existing = readMp4DurationField(b, off, is64, boxEnd);
+  if (!mp4DurationNeedsPatch(existing, timescale, ctx.durationSec)) {
+    ctx.skippedExisting++;
+    return;
+  }
+  patchMp4DurationField(b, off, is64, ctx.durationSec * timescale, boxEnd);
+  ctx.patched++;
+}
 function parseMp4Boxes(b, start, end, ctx){
   var o = start;
   while (o < end) {
@@ -1448,28 +1472,20 @@ function parseMp4Boxes(b, start, end, ctx){
       var tsOff = c + (ver === 1 ? 20 : 12);
       if (tsOff + 4 > cEnd) throw new Error("bad mvhd/mdhd");
       var timescale = readU32(b, tsOff);
-      if (timescale > 0) {
-        patchMp4DurationField(b, tsOff + 4, ver === 1, ctx.durationSec * timescale, cEnd);
-        ctx.patched++;
-      }
+      if (timescale > 0)
+        maybePatchMp4Duration(b, tsOff + 4, ver === 1, timescale, ctx, cEnd);
     } else if (type === "tkhd") {
-      if (ctx.movieTimescale > 0) {
-        patchMp4DurationField(b, c + (ver === 1 ? 28 : 20), ver === 1,
-                              ctx.durationSec * ctx.movieTimescale, cEnd);
-        ctx.patched++;
-      }
+      if (ctx.movieTimescale > 0)
+        maybePatchMp4Duration(b, c + (ver === 1 ? 28 : 20), ver === 1,
+                              ctx.movieTimescale, ctx, cEnd);
     } else if (type === "mehd") { /* fragmented mp4 的總時長 */
-      if (ctx.movieTimescale > 0) {
-        patchMp4DurationField(b, c + 4, ver === 1,
-                              ctx.durationSec * ctx.movieTimescale, cEnd);
-        ctx.patched++;
-      }
+      if (ctx.movieTimescale > 0)
+        maybePatchMp4Duration(b, c + 4, ver === 1,
+                              ctx.movieTimescale, ctx, cEnd);
     } else if (type === "elst") {
-      if (ctx.movieTimescale > 0 && c + 8 <= cEnd && readU32(b, c + 4) === 1) {
-        patchMp4DurationField(b, c + 8, ver === 1,
-                              ctx.durationSec * ctx.movieTimescale, cEnd);
-        ctx.patched++;
-      }
+      if (ctx.movieTimescale > 0 && c + 8 <= cEnd && readU32(b, c + 4) === 1)
+        maybePatchMp4Duration(b, c + 8, ver === 1,
+                              ctx.movieTimescale, ctx, cEnd);
     } else if (type === "moov" || type === "trak" || type === "mdia" ||
                type === "edts" || type === "mvex") {
       parseMp4Boxes(b, c, cEnd, ctx);
@@ -1495,7 +1511,8 @@ function fixMp4Blob(blob, durationSec){
       if (type !== "moov") { offset += size; return step(); }
       var moovStart = offset, moovSize = size, moovHeader = header;
       return blobBytes(blob, moovStart, moovStart + moovSize).then(function(moov){
-        var ctx = { durationSec: durationSec, movieTimescale: 0, patched: 0 };
+        var ctx = { durationSec: durationSec, movieTimescale: 0, patched: 0,
+                    skippedExisting: 0 };
         /* 先找 mvhd timescale，tkhd/mehd/elst 的 duration 都用它計 */
         var o = moovHeader;
         while (o + 8 <= moov.length) {
@@ -1796,7 +1813,16 @@ function fixVideoDuration(blob, durationMs, ext){
     return isWebm ? fixWebmBlob(blob, durationMs)
                   : fixMp4Blob(blob, durationMs / 1000);
   }).then(function(fixed){
-    return fixed && fixed.size ? fixed : blob;
+    if (!fixed || !fixed.size || fixed === blob) return blob;
+    /* 修後驗證：探到的時長跟計時差太多（例如變兩倍）代表標籤被播放器
+       疊加解讀，退回原檔，不要把壞標籤存進相簿或下載出去。
+       探不到（null）就保留修好的檔，上傳系統才讀得到時長。 */
+    return probeBlobDurationMs(fixed).then(function(probedMs){
+      if (probedMs &&
+          Math.abs(probedMs - durationMs) > Math.max(2000, durationMs * 0.4))
+        return blob;
+      return fixed;
+    });
   }).catch(function(){ return blob; });
 }
 
