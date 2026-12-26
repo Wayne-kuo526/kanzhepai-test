@@ -911,6 +911,11 @@ var IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
              (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 var IS_IOS_CHROME = IS_IOS && /CriOS/.test(navigator.userAgent);
 var IS_IOS_SAFARI = IS_IOS && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
+/* iOS 相簿預覽無聲：相機/麥克風軌道還活著時，iOS 音訊通道被錄音占用，
+   網頁內播放被吃掉（下載回相簿播卻有聲）。進相簿前完全停掉相機與麥克風
+   釋放通道，整個相簿瀏覽期間保持停掉（關預覽彈窗不重啟，否則下一支又無聲），
+   回相機頁才重新啟動相機與跟讀/捲軸。只在 iOS 做，安卓行為不變。 */
+var albumCamSuspended = false, albumFollowWasOn = false, albumFixedWasOn = false;
 function syncResIdx(){
   if (settings.res !== 720) settings.res = 1080;
   if (settings.fps !== 30) settings.fps = 60;
@@ -950,6 +955,25 @@ function camError(msg){
 function stopStream(){
   if (camStream) { camStream.getTracks().forEach(function(t){ t.stop(); }); camStream = null; }
   $("camVideo").srcObject = null;
+}
+function suspendCameraForAlbum(){
+  if (!IS_IOS || albumCamSuspended || recActive()) return;
+  if (!camStream && !followOn && !fixedOn) return; /* 從稿件庫進相簿：沒占用通道，不標記 */
+  albumCamSuspended = true;
+  albumFollowWasOn = !!followOn;
+  albumFixedWasOn = !!fixedOn;
+  stopFollow(); /* 停辨識並 detach 離線音訊節點 */
+  stopFixed();
+  stopStream(); /* 相機＋麥克風軌道全部 stop，釋放 iOS 音訊通道 */
+  if (typeof asrCtx !== "undefined" && asrCtx && asrCtx.state === "running")
+    asrCtx.suspend().catch(function(){});
+}
+function resumeCameraFromAlbum(){
+  if (!albumCamSuspended) return;
+  albumCamSuspended = false;
+  startStream();
+  if (albumFixedWasOn) startFixed(); else startFollow();
+  albumFollowWasOn = false; albumFixedWasOn = false;
 }
 /* 有些手機瀏覽器開鏡頭會帶著上次的數位變焦，開流後拉回 1x，視角接近原廠相機 */
 function resetZoomTo1x(stream){
@@ -1030,6 +1054,7 @@ function hidePrecheck(){
   $("precheck").style.display = "none";
 }
 function openCamera(script){
+  albumCamSuspended = false; /* 全新開相機，清掉相簿暫停標記 */
   camScript = script;
   showView("camera");
   syncResIdx();
@@ -1103,7 +1128,7 @@ window.addEventListener("popstate", function(){
     } else if (currentView() === "album") {
       if (albumSelectMode) { exitAlbumSelect(); }
       else if (albumFrom === "library") { showView("library"); renderLibrary(); }
-      else { showView("camera"); }
+      else { showView("camera"); resumeCameraFromAlbum(); }
       refreshAlbumBtn();
     } else if (currentView() === "camera") {
       if (recActive()) $("camBack").click(); /* 錄影中跳停止確認 */
@@ -1961,6 +1986,7 @@ function showVideoModal(title, rec, url){
   };
   var del = modalBox.querySelector("#videoDelete");
   if (del) del.onclick = function(){ confirmDeleteVideo(rec); };
+  suspendCameraForAlbum(); /* iOS 保險：預覽播放前確保相機麥克風已完全釋放 */
   /* iOS 網頁內播放無聲修復：明確解除靜音、音量全開，
      並在預覽期間暫停麥克風軌（iOS 錄音音訊通道會把播放聲音吃掉/改道），
      關閉彈窗時由 closeModal 還原。開啟彈窗本身是使用者手勢，直接嘗試播放。 */
@@ -2148,6 +2174,7 @@ function renderAlbum(){
 }
 $("albumBtn").onclick = function(){
   if (recActive()) { toast("錄影中不能開相簿"); return; }
+  suspendCameraForAlbum(); /* iOS：進相簿前停相機麥克風，預覽才有聲 */
   exitAlbumSelect();
   albumFrom = "camera";
   showView("album");
@@ -2162,7 +2189,7 @@ $("libAlbumBtn").onclick = function(){
 $("albumBack").onclick = function(){
   if (albumSelectMode) { exitAlbumSelect(); return; }
   if (albumFrom === "library") { showView("library"); renderLibrary(); }
-  else showView("camera");
+  else { showView("camera"); resumeCameraFromAlbum(); }
   refreshAlbumBtn();
 };
 $("albumClear").onclick = function(){
