@@ -893,6 +893,13 @@ var RES_MODES = [
   { label:"720 · 30",    w:1280, h:720,  outW:720,  outH:1280, fps:30 }
 ];
 var camStream = null, facing = "user", resIdx = 0, camScript = null;
+/* iOS 所有瀏覽器底層都是 WebKit：canvas captureStream 混相機音訊軌錄影
+   常只錄到開頭幾秒且音訊遺失（主人 iOS Chrome 實測錄 35 秒只剩 3 秒、無聲），
+   iOS 一律改直錄相機原始流。 */
+var IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+             (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+var IS_IOS_CHROME = IS_IOS && /CriOS/.test(navigator.userAgent);
+var IS_IOS_SAFARI = IS_IOS && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent);
 function syncResIdx(){
   if (settings.res !== 720) settings.res = 1080;
   if (settings.fps !== 30) settings.fps = 60;
@@ -908,6 +915,7 @@ function recElapsedSec(){
   return recElapsedBase + (recPaused ? 0 : (Date.now() - recSegmentStart) / 1000);
 }
 function pauseSupported(){
+  if (IS_IOS) return false; /* WebKit 暫停/繼續不穩，iOS 不顯示暫停鈕，避免錄到一半截斷 */
   return !!(window.MediaRecorder && MediaRecorder.prototype &&
             typeof MediaRecorder.prototype.pause === "function" &&
             typeof MediaRecorder.prototype.resume === "function");
@@ -1154,8 +1162,12 @@ $("stage").addEventListener("click", function(e){
 /* ---------- 錄影 ---------- */
 function pickMime(){
   if (!window.MediaRecorder) return null;
-  var cands = ["video/mp4;codecs=avc1,mp4a.40.2","video/mp4",
-               "video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"];
+  /* iOS 只支援 mp4（H.264+AAC）；帶 codecs 的字串 WebKit 常判不支援或啟動失敗，
+     先試最單純的 video/mp4，不支援就回 "" 讓瀏覽器用預設格式，不要退 webm */
+  var cands = IS_IOS
+    ? ["video/mp4","video/mp4;codecs=avc1,mp4a.40.2"]
+    : ["video/mp4;codecs=avc1,mp4a.40.2","video/mp4",
+       "video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"];
   for (var i=0;i<cands.length;i++)
     if (MediaRecorder.isTypeSupported(cands[i])) return cands[i];
   return "";
@@ -1230,21 +1242,35 @@ $("recBtn").onclick = function(){
       [{ label:"知道了", cls:"btn-dark" }]);
     return;
   }
-  /* 優先錄 canvas 合成的 9:16 畫面；瀏覽器不支援 captureStream 才退回直接錄鏡頭流 */
-  var recStream = startRecCanvas(RES_MODES[resIdx]) || camStream;
+  /* 非 iOS 優先錄 canvas 合成的 9:16 畫面；不支援 captureStream 才退回鏡頭流。
+     iOS 直錄相機原始流（video+audio 軌一起，不經 canvas），確保聲音進得去、
+     不會只錄到開頭；成片比例依相機原始畫面，不再保證 9:16 裁切。 */
+  var recStream;
+  if (IS_IOS) {
+    var vTracks = camStream.getVideoTracks(), aTracks = camStream.getAudioTracks();
+    aTracks.forEach(function(t){ t.enabled = true; });
+    if (!aTracks.length) toast("提醒：這次沒拿到麥克風，錄出來會沒聲音");
+    recStream = new MediaStream(vTracks.concat(aTracks));
+  } else {
+    recStream = startRecCanvas(RES_MODES[resIdx]) || camStream;
+  }
+  var recOpts = IS_IOS
+    ? (mime ? { mimeType:mime } : {}) /* WebKit 對碼率參數支援不一，iOS 不帶 */
+    : (mime ? { mimeType:mime, videoBitsPerSecond:(RES_MODES[resIdx].outW >= 1080 ? 6000000 : 4000000), audioBitsPerSecond:128000 }
+            : { videoBitsPerSecond:(RES_MODES[resIdx].outW >= 1080 ? 6000000 : 4000000), audioBitsPerSecond:128000 });
   try {
-    recorder = mime ? new MediaRecorder(recStream, { mimeType:mime, videoBitsPerSecond:(RES_MODES[resIdx].outW >= 1080 ? 6000000 : 4000000), audioBitsPerSecond:128000 })
-                    : new MediaRecorder(recStream, { videoBitsPerSecond:(RES_MODES[resIdx].outW >= 1080 ? 6000000 : 4000000), audioBitsPerSecond:128000 });
+    recorder = new MediaRecorder(recStream, recOpts);
   } catch(err) {
     stopRecCanvas();
-    try { recorder = new MediaRecorder(camStream, { videoBitsPerSecond:6000000, audioBitsPerSecond:128000 }); }
+    try { recorder = new MediaRecorder(camStream, IS_IOS ? {} : { videoBitsPerSecond:6000000, audioBitsPerSecond:128000 }); }
     catch(e2) { toast("錄影啟動失敗，換個瀏覽器試試"); return; }
   }
   recChunks = [];
   recorder.ondataavailable = function(e){ if (e.data && e.data.size) recChunks.push(e.data); };
   recorder.onstop = onRecordingStopped;
   try {
-    recorder.start(1000);
+    /* iOS 帶 timeslice 分段送資料常只剩第一段，改不帶參數、停止時一次交檔 */
+    if (IS_IOS) recorder.start(); else recorder.start(1000);
   } catch(err) {
     /* canvas 合成在這支手機啟動不了就退回直接錄鏡頭流，至少錄得下來 */
     stopRecCanvas();
@@ -1253,7 +1279,7 @@ $("recBtn").onclick = function(){
       recChunks = [];
       recorder.ondataavailable = function(e){ if (e.data && e.data.size) recChunks.push(e.data); };
       recorder.onstop = onRecordingStopped;
-      recorder.start(1000);
+      if (IS_IOS) recorder.start(); else recorder.start(1000);
     } catch(e2) { toast("錄影啟動失敗，換個瀏覽器試試"); return; }
   }
   recStart = Date.now(); recSegmentStart = recStart;
@@ -1763,6 +1789,46 @@ function fixVideoDuration(blob, durationMs, ext){
   }).catch(function(){ return blob; });
 }
 
+/* 探測檔案實際可播時長：metadata 缺失時 duration 是 Infinity，
+   seek 到超大時間逼瀏覽器算出真時長。探不到回 null（不擋存檔）。 */
+function probeBlobDurationMs(blob){
+  return new Promise(function(resolve){
+    var url = null, done = false;
+    var finish = function(ms){
+      if (done) return; done = true;
+      if (url) URL.revokeObjectURL(url);
+      resolve(ms);
+    };
+    try {
+      url = URL.createObjectURL(blob);
+      var v = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.preload = "metadata";
+      var timer = setTimeout(function(){ finish(null); }, 3000);
+      var check = function(){
+        if (isFinite(v.duration) && v.duration > 0) {
+          clearTimeout(timer); finish(Math.round(v.duration * 1000));
+        }
+      };
+      v.onloadedmetadata = function(){
+        check();
+        if (!done) { try { v.currentTime = 1e7; } catch(e){} }
+      };
+      v.ondurationchange = check;
+      v.onerror = function(){ clearTimeout(timer); finish(null); };
+      v.src = url;
+    } catch(e){ finish(null); }
+  });
+}
+/* 時長修復前驗證：實際錄到的比計時短很多（iOS 截斷那種）就以實際為準，
+   不要把 3 秒的檔寫成 35 秒標籤（下載顯示 35 秒、播到 3 秒卡住就是這樣）。
+   探不到實際時長才用計時值（安卓缺標籤的正常情況）。 */
+function verifiedDurationMs(blob, intendedMs){
+  return probeBlobDurationMs(blob).then(function(actualMs){
+    if (actualMs && intendedMs && actualMs < intendedMs - Math.max(2000, intendedMs * 0.4))
+      return { ms: actualMs, truncated: true };
+    return { ms: intendedMs || actualMs || 0, truncated: false };
+  });
+}
 function onRecordingStopped(){
   var thumb = captureThumb();
   var durationSec = recFinalDurationSec || Math.max(1, Math.round(recElapsedSec()));
@@ -1772,8 +1838,11 @@ function onRecordingStopped(){
   lastVideoExt = type.indexOf("webm") >= 0 ? "webm" : "mp4";
   var ext = lastVideoExt;
   var rawBlob = new Blob(recChunks, { type:type });
-  /* 存進相簿前先修時長標籤（失敗退回原檔），之後下載上傳才不會顯示 0/1 秒 */
-  fixVideoDuration(rawBlob, durationMs, ext).then(function(blob){
+  /* 先驗證實際錄到的時長，再修標籤存相簿；截斷就以實際秒數為準並提醒 */
+  verifiedDurationMs(rawBlob, durationMs).then(function(ver){
+  durationMs = ver.ms || durationMs;
+  durationSec = Math.max(1, Math.round(durationMs / 1000));
+  return fixVideoDuration(rawBlob, durationMs, ext).then(function(blob){
   if (lastVideoUrl) URL.revokeObjectURL(lastVideoUrl);
   lastVideoUrl = URL.createObjectURL(blob);
   var rec = { id: Date.now() + "-" + Math.floor(Math.random() * 1e6),
@@ -1782,7 +1851,13 @@ function onRecordingStopped(){
               ext: ext, type: type };
   albumAdd(rec).then(function(){
     refreshAlbumBtn();
-    toast("錄好了，已存進相簿"); // 下載/刪除由使用者自己點相簿操作，不自動跳彈窗
+    if (ver.truncated) {
+      showModal("這支只錄到約 " + durationSec + " 秒",
+        "錄影中途被瀏覽器截斷了，後面的畫面和聲音沒有錄進去，檔案已照實際長度存進相簿。建議更新瀏覽器，或改用 Safari 再錄一次。",
+        [{ label:"知道了", cls:"btn-dark" }]);
+    } else {
+      toast("錄好了，已存進相簿"); // 下載/刪除由使用者自己點相簿操作，不自動跳彈窗
+    }
   }).catch(function(err){
     refreshAlbumBtn();
     var quota = err && (err.name === "QuotaExceededError" ||
@@ -1792,6 +1867,7 @@ function onRecordingStopped(){
             : "這支影片還沒存進相簿，可能是瀏覽器不支援或空間不足。請先按「下載影片」存到手機，避免遺失。",
       [{ label:"下載影片", cls:"btn-dark", fn:function(){ downloadBlob(lastVideoUrl, videoFilename(rec)); } },
        { label:"知道了" }]);
+  });
   });
   });
 }
@@ -1810,7 +1886,9 @@ function downloadBlob(url, fname){
 /* 相簿既有影片（修標籤功能上線前錄的）下載時也先修時長標籤再下載 */
 function downloadRecVideo(rec){
   var durationMs = rec.durationMs || (rec.durationSec || 0) * 1000;
-  return fixVideoDuration(rec.blob, durationMs, rec.ext).then(function(fixed){
+  return verifiedDurationMs(rec.blob, durationMs).then(function(ver){
+    return fixVideoDuration(rec.blob, ver.ms || durationMs, rec.ext);
+  }).then(function(fixed){
     var url = URL.createObjectURL(fixed);
     downloadBlob(url, videoFilename(rec));
     setTimeout(function(){ URL.revokeObjectURL(url); }, 10000);
@@ -2722,9 +2800,17 @@ function doInstall(){
     }).catch(function(){});
     return;
   }
-  if (isIOS) {
-    showModal("加到主畫面",
-      "iPhone 要自己點選單，照這樣做：\n\n1. 點瀏覽器下方的「分享」按鈕（方框加向上箭頭）\n2. 往下滑，點「加入主畫面」\n3. 按右上角「新增」\n\n之後點桌面上的「看著拍」圖示就能開，沒有網址列、接近全螢幕。",
+  if (IS_IOS_CHROME) {
+    showModal("加到主畫面（iPhone Chrome）",
+      "你現在用的是 iPhone 版 Chrome，照這樣做：\n\n1. 點畫面右上角的「分享」圖示（一個方框、裡面有向上箭頭）。找不到的話，點右上角「…」選單，再點裡面的「分享」\n2. 跳出的選單往下滑，找「加入主畫面」（房子圖示、旁邊有 + 號），點它\n3. 按右上角「新增」\n\n如果選單裡完全沒有「加入主畫面」：這是 iPhone 的限制，Chrome 有時不給。請複製這個網址，改用 Safari 打開，再按一次「加到主畫面」照 Safari 步驟做，一樣能加。\n\n之後點桌面上的「看著拍」圖示就能開，沒有網址列、接近全螢幕。",
+      [{ label:"知道了", cls:"btn-dark" }]);
+  } else if (IS_IOS_SAFARI) {
+    showModal("加到主畫面（iPhone Safari）",
+      "你現在用的是 iPhone 版 Safari，照這樣做：\n\n1. 點畫面最下方工具列中間的「分享」圖示（一個方框、裡面有向上箭頭）。如果下方沒有工具列，先點一下畫面下方把它叫出來\n2. 跳出的選單往下滑，找「加入主畫面」（房子圖示、旁邊有 + 號），點它\n3. 按右上角「新增」\n\n之後點桌面上的「看著拍」圖示就能開，沒有網址列、接近全螢幕。",
+      [{ label:"知道了", cls:"btn-dark" }]);
+  } else if (isIOS) {
+    showModal("加到主畫面（iPhone）",
+      "照這樣做：\n\n1. 點瀏覽器的「分享」圖示（一個方框、裡面有向上箭頭，通常在畫面右上角或最下方工具列）\n2. 跳出的選單往下滑，找「加入主畫面」（房子圖示、旁邊有 + 號），點它\n3. 按右上角「新增」\n\n如果選單裡沒有「加入主畫面」，請複製這個網址，改用 Safari 打開，再按一次「加到主畫面」照 Safari 步驟做。",
       [{ label:"知道了", cls:"btn-dark" }]);
   } else {
     showModal("加到主畫面",
