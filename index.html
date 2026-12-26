@@ -2542,6 +2542,7 @@ function loadOfflineAsr(){
         fail();
       } else if (msg.type === "ack") {
         if (asrInFlight > 0) asrInFlight--;
+        if (IS_IOS) flushOfflinePcm(); /* Worker 空出一格，立刻送手上最新音訊 */
       } else if (msg.type === "result") {
         if (!followOn || asrMode !== "offline" || recPaused) return;
         var text = msg.text || "";
@@ -2562,6 +2563,7 @@ function loadOfflineAsr(){
   return asrLoadPromise;
 }
 function resetOfflineAsr(){
+  asrPending = []; asrPendingLen = 0;
   if (asrWorker && asrState === "ready") {
     try { asrWorker.postMessage({ type:"reset" }); } catch(e){}
   }
@@ -2569,6 +2571,15 @@ function resetOfflineAsr(){
 function downsampleTo16k(input, rate){
   if (rate === 16000) return input;
   var ratio = rate / 16000;
+  if (Number.isInteger(ratio)) {
+    var n = Math.floor(input.length / ratio), fast = new Float32Array(n);
+    for (var k = 0; k < n; k++) {
+      var acc = 0, base = k * ratio;
+      for (var m = 0; m < ratio; m++) acc += input[base + m];
+      fast[k] = acc / ratio;
+    }
+    return fast;
+  }
   var outLen = Math.floor(input.length / ratio);
   var out = new Float32Array(outLen);
   for (var i = 0; i < outLen; i++) {
@@ -2579,25 +2590,42 @@ function downsampleTo16k(input, rate){
   }
   return out;
 }
+/* iOS 跟讀延遲修法：50ms 小包送音（安卓維持 0.1/0.2 秒），
+   Worker 最多同時排 2 包；忙不過來時音訊先留在主執行緒合併，
+   只保留最新約 0.3 秒、舊的直接丟，避免佇列越排越慢、跟讀永遠落後。
+   安卓維持原行為（上限 11 包、超過丟新音訊），不影響錄影。 */
+function trimAsrPending(maxLen){
+  while (asrPendingLen > maxLen && asrPending.length) {
+    var excess = asrPendingLen - maxLen, first = asrPending[0];
+    if (first.length <= excess) {
+      asrPending.shift(); asrPendingLen -= first.length;
+    } else {
+      asrPending[0] = first.subarray(excess); asrPendingLen -= excess;
+    }
+  }
+}
+function flushOfflinePcm(){
+  if (!followOn || asrState !== "ready" || !asrWorker) return;
+  var need = IS_IOS ? 800 : (recActive() ? 3200 : 1600);
+  if (asrPendingLen < need) return;
+  if (IS_IOS && asrInFlight >= 2) return; /* 等 ack 再送，期間只留最新 */
+  var merged = new Float32Array(asrPendingLen), off = 0;
+  asrPending.forEach(function(c){ merged.set(c, off); off += c.length; });
+  asrPending = []; asrPendingLen = 0;
+  if (!IS_IOS && asrInFlight > 10) return;
+  asrInFlight++;
+  try {
+    asrWorker.postMessage({ type:"pcm", buffer: merged.buffer }, [merged.buffer]);
+  } catch(e) { asrInFlight--; }
+}
 function feedOfflinePcm(samples, rate){
   if (recPaused) return; /* 暫停時不送辨識、不累積，省 CPU 也不誤推進跟讀 */
   if (!followOn || asrState !== "ready" || !asrWorker) return;
   var pcm = downsampleTo16k(samples, rate);
   asrPending.push(pcm);
   asrPendingLen += pcm.length;
-  /* 累積約 0.1 秒再送；錄影中改 0.2 秒，辨識解碼次數減半讓路給錄影 */
-  var need = (recActive()) ? 3200 : 1600;
-  if (asrPendingLen < need) return;
-  var merged = new Float32Array(asrPendingLen), off = 0;
-  asrPending.forEach(function(c){ merged.set(c, off); off += c.length; });
-  asrPending = []; asrPendingLen = 0;
-  /* Worker 消化跟不上就丟新音訊（上限約 1 秒緩衝，舊版 3 秒太寬鬆，
-     積壓時 Worker 全速解碼跟錄影編碼搶 CPU，整支手機卡死） */
-  if (asrInFlight > 10) return;
-  asrInFlight++;
-  try {
-    asrWorker.postMessage({ type:"pcm", buffer: merged.buffer }, [merged.buffer]);
-  } catch(e) { asrInFlight--; }
+  if (IS_IOS) trimAsrPending(4800); /* 最多留最新 0.3 秒，舊音訊丟掉不排隊 */
+  flushOfflinePcm();
 }
 function detachOfflineAudio(){
   if (asrNode) { try { asrNode.disconnect(); } catch(e){} asrNode = null; }
@@ -2618,9 +2646,10 @@ function attachOfflineAudio(){
   if (asrCtx.audioWorklet) {
     /* 在 worklet 裡先累積約 0.1 秒再送：原本每 128 取樣送一次，
        一秒幾百則訊息灌爆主執行緒，錄影時跟 canvas 合成搶時間 */
+    var chunkSamples = IS_IOS ? Math.max(128, Math.round(rate * 0.05)) : 4800;
     var code = "class P extends AudioWorkletProcessor{constructor(){super();this.buf=[];this.n=0;}" +
       "process(i){var c=i[0][0];if(c){this.buf.push(c.slice(0));this.n+=c.length;" +
-      "if(this.n>=4800){var out=new Float32Array(this.n),o=0;" +
+      "if(this.n>=" + chunkSamples + "){var out=new Float32Array(this.n),o=0;" +
       "for(var k=0;k<this.buf.length;k++){out.set(this.buf[k],o);o+=this.buf[k].length;}" +
       "this.buf=[];this.n=0;this.port.postMessage(out,[out.buffer]);}}return true;}}" +
       "registerProcessor('kanzhepai-pcm',P);";
@@ -2635,7 +2664,7 @@ function attachOfflineAudio(){
 }
 function attachScriptProcessor(rate){
   if (!asrCtx || !asrSource) return;
-  asrNode = asrCtx.createScriptProcessor(4096, 1, 1);
+  asrNode = asrCtx.createScriptProcessor(IS_IOS ? 2048 : 4096, 1, 1);
   asrNode.onaudioprocess = function(e){
     feedOfflinePcm(e.inputBuffer.getChannelData(0).slice(0), rate);
   };
