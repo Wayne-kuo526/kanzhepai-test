@@ -544,13 +544,24 @@ function currentView(){
 /* ---------- 彈窗 ---------- */
 var modalMask = $("modalMask"), modalBox = $("modalBox");
 var modalVideoUrl = null;
+var modalMicRestore = false;
 function closeModal(){
   modalMask.classList.remove("on"); modalBox.innerHTML = "";
   if (modalVideoUrl) { URL.revokeObjectURL(modalVideoUrl); modalVideoUrl = null; }
+  if (modalMicRestore) {
+    modalMicRestore = false;
+    if (typeof camStream !== "undefined" && camStream)
+      camStream.getAudioTracks().forEach(function(t){ t.enabled = true; });
+  }
   if (currentView() === "library") consumeTrap();
 }
 modalMask.addEventListener("click", function(e){ if (e.target === modalMask) closeModal(); });
 function showModal(title, text, buttons){
+  if (modalMicRestore) {
+    modalMicRestore = false;
+    if (typeof camStream !== "undefined" && camStream)
+      camStream.getAudioTracks().forEach(function(t){ t.enabled = true; });
+  }
   modalBox.innerHTML = "<h3>" + esc(title) + "</h3>" + (text ? "<p>" + esc(text) + "</p>" : "") +
     '<div class="m-btns"></div>';
   var wrap = modalBox.querySelector(".m-btns");
@@ -1906,7 +1917,7 @@ function fmtWhen(ts){
 function showVideoModal(title, rec, url){
   if (!url) { toast("還沒有錄好的影片"); return; }
   modalBox.innerHTML = "<h3>" + esc(title) + "</h3>" +
-    '<video controls playsinline src="' + url + '"></video>' +
+    '<video id="modalVideo" controls playsinline preload="auto" src="' + url + '"></video>' +
     (rec ? '<div class="video-meta">' + fmtWhen(rec.createdAt) + " · " +
            fmtClock(rec.durationSec || 0) + " · " + fmtSize(rec.size) + "</div>" : "") +
     '<div class="m-btns">' +
@@ -1924,6 +1935,24 @@ function showVideoModal(title, rec, url){
   };
   var del = modalBox.querySelector("#videoDelete");
   if (del) del.onclick = function(){ confirmDeleteVideo(rec); };
+  /* iOS 網頁內播放無聲修復：明確解除靜音、音量全開，
+     並在預覽期間暫停麥克風軌（iOS 錄音音訊通道會把播放聲音吃掉/改道），
+     關閉彈窗時由 closeModal 還原。開啟彈窗本身是使用者手勢，直接嘗試播放。 */
+  var mv = modalBox.querySelector("#modalVideo");
+  if (mv) {
+    var unmute = function(){ mv.muted = false; mv.defaultMuted = false; mv.volume = 1; };
+    unmute();
+    mv.addEventListener("play", unmute);
+    mv.addEventListener("playing", unmute);
+    mv.addEventListener("click", unmute);
+    if (typeof camStream !== "undefined" && camStream && camStream.getAudioTracks().length &&
+        camStream.getAudioTracks()[0].enabled) {
+      camStream.getAudioTracks().forEach(function(t){ t.enabled = false; });
+      modalMicRestore = true;
+    }
+    var pp = mv.play();
+    if (pp && pp.catch) pp.catch(function(){ /* 被擋就等使用者按播放，play 事件會再 unmute */ });
+  }
   modalMask.classList.add("on");
   armTrap();
 }
